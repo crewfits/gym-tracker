@@ -20,11 +20,17 @@ export function FilterCategories({ categories, onChange, onClear }: {
   const [open, setOpen] = useState<string | null>(null);
   const triggers = useRef<Record<string, HTMLButtonElement | null>>({});
   const root = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const dismiss = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(null); };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
+    const isInsideOpenControl = (target: EventTarget | null) => target instanceof Node && (
+      panel.current?.contains(target) || triggers.current[open]?.contains(target)
+    );
+    const dismiss = (event: PointerEvent) => { if (!isInsideOpenControl(event.target)) setOpen(null); };
+    const focusDismiss = (event: FocusEvent) => { if (!isInsideOpenControl(event.target)) setOpen(null); };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("focusin", focusDismiss, true);
+    return () => { document.removeEventListener("pointerdown", dismiss, true); document.removeEventListener("focusin", focusDismiss, true); };
   }, [open]);
   const active = categories.filter((item) => item.selection.values.length);
   function close() { if (open) triggers.current[open]?.focus(); setOpen(null); }
@@ -34,7 +40,7 @@ export function FilterCategories({ categories, onChange, onClear }: {
         <button ref={(element) => { triggers.current[item.key] = element; }} type="button" className={`filter-category-trigger ${open === item.key ? "is-open" : ""} ${item.selection.values.length ? "has-selection" : ""}`} aria-expanded={open === item.key} aria-controls={`${id}-${item.key}`} onClick={() => setOpen(open === item.key ? null : item.key)}>
           {item.label}{item.selection.values.length > 0 && <span className="filter-count">{item.selection.values.length}</span>}<ChevronDown size={15}/>
         </button>
-        {open === item.key && <div id={`${id}-${item.key}`} className="filter-category-panel" role="group" aria-label={`${item.label} options`}>
+        {open === item.key && <div ref={panel} id={`${id}-${item.key}`} className="filter-category-panel" role="group" aria-label={`${item.label} options`}>
           {item.help && <p className="muted filter-help">{item.help}</p>}
           <div className="filter-option-grid">
             {!item.multiple && <label className="filter-option"><input type="radio" name={`${id}-${item.key}`} checked={!item.selection.values.length} onChange={() => onChange(item.key, { values: [] })}/>Any</label>}

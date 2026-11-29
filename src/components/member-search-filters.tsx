@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { FilterCategories, type FilterCategory, type FilterSelection } from "@/components/filter-categories";
+import { DropdownSelect } from "@/components/dropdown-select";
 import { parseMemberFilters, serializeMemberFilters, type MemberFilters } from "@/lib/member-filters";
 
-const fields = [{ value: "all", label: "All fields" }, { value: "name", label: "Name" }, { value: "phone", label: "Phone" }, { value: "member_code", label: "FitKiro ID" }, { value: "old_member_id", label: "Member ID" }];
+const fields: { value: MemberFilters["field"]; label: string }[] = [{ value: "all", label: "All fields" }, { value: "name", label: "Name" }, { value: "phone", label: "Phone" }, { value: "member_code", label: "FitKiro ID" }, { value: "old_member_id", label: "Member ID" }];
 export function MemberSearchFilters({ filters, plans, total }: { filters: MemberFilters; plans: string[]; total: number }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -42,8 +43,10 @@ export function MemberSearchFilters({ filters, plans, total }: { filters: Member
     try {
       const validated = parseMemberFilters(serializeMemberFilters({ ...next, page: 1 }));
       setError("");
-      target.current = serializeMemberFilters(validated).toString();
-      startTransition(() => router.push(`/members?${serializeMemberFilters(validated)}`, { scroll: false }));
+      const search = serializeMemberFilters(validated).toString();
+      target.current = search;
+      window.dispatchEvent(new CustomEvent("member-filter-navigation", { detail: { href: `/members${search ? `?${search}` : ""}` } }));
+      startTransition(() => router.push(`/members${search ? `?${search}` : ""}`, { scroll: false }));
     } catch (error) { setError(error instanceof Error ? error.message : "Check your filters."); }
   }
   function update(next: MemberFilters, immediate = false) {
@@ -85,14 +88,15 @@ export function MemberSearchFilters({ filters, plans, total }: { filters: Member
     update(next);
   }
   return <section className="member-search-filters" aria-label="Search and filter members" aria-busy={pending || scheduled}>
+    <div className="member-search-heading"><strong>Member directory</strong><span className="filter-result-summary" role="status">{incomplete ? "Choose a valid expiry date range to update results." : pending || scheduled ? "Updating members…" : `${total.toLocaleString()} member${total === 1 ? "" : "s"} found`}</span></div>
     <form className="member-search-row" onSubmit={(event) => { event.preventDefault(); update({ ...latest.current, q: query, field }, true); }}>
-      <label className="search-field-label"><span className="sr-only">Search field</span><select aria-label="Search field" value={field} onChange={(event) => setField(event.target.value as MemberFilters["field"])}>{fields.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}</select></label>
+      <div className="search-field-label"><span className="search-field-caption">Search in</span><DropdownSelect className="search-scope-select" label="Search field" value={field} options={fields} onChange={setField}/></div>
       <label className="member-search-input"><span className="sr-only">Search members</span><Search size={18}/><input name="q" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} placeholder={field === "all" ? "Search name, phone, FitKiro ID or member ID" : `Search by ${fields.find((item) => item.value === field)?.label.toLowerCase()}`}/></label>
       <button className="button" disabled={pending}>Search</button>
-      <label className="record-scope">Records<select value={draft.records} onChange={(event) => update({ ...latest.current, records: event.target.value as MemberFilters["records"] }, true)}><option value="current">Not archived</option><option value="archived">Archived</option><option value="all">All records</option></select></label>
+      <div className="record-scope"><span>Records</span><DropdownSelect label="Record scope" value={draft.records} options={[{ value: "current", label: "Not archived" }, { value: "archived", label: "Archived" }, { value: "all", label: "All records" }]} onChange={(value) => update({ ...latest.current, records: value }, true)}/></div>
     </form>
-    <FilterCategories categories={categories} onChange={apply} onClear={() => update({ ...parseMemberFilters({}), q: latest.current.q, field: latest.current.field, records: latest.current.records, sort: latest.current.sort, order: latest.current.order })}/>
+    <div className="member-filter-row"><FilterCategories categories={categories} onChange={apply} onClear={() => update({ ...parseMemberFilters({}), q: latest.current.q, field: latest.current.field, records: latest.current.records, sort: latest.current.sort, order: latest.current.order })}/></div>
     {error && <p role="alert" className="error-text">{error}</p>}
-    <div className="filter-result-summary" role="status">{incomplete ? "Choose a valid expiry date range to update results." : pending || scheduled ? "Updating members…" : `${total.toLocaleString()} member${total === 1 ? "" : "s"}`}{filters.q && <span> matching {fields.find((item) => item.value === filters.field)?.label.toLowerCase()}: “{filters.q}” <button type="button" className="filter-clear" onClick={() => { setQuery(""); update({ ...latest.current, q: "" }, true); }}>Clear search</button></span>}</div>
+    {filters.q && <div className="filter-result-summary member-search-match">Matching {fields.find((item) => item.value === filters.field)?.label.toLowerCase()}: “{filters.q}” <button type="button" className="filter-clear" onClick={() => { setQuery(""); update({ ...latest.current, q: "" }, true); }}>Clear search</button></div>}
   </section>;
 }
