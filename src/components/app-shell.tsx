@@ -98,6 +98,7 @@ export function AppShell({ gymName, viewer, children }: { gymName: string; viewe
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [isNavigating, startNavigation] = useTransition();
   const pendingTableRef = useRef<HTMLElement | null>(null);
+  const pendingFilterHrefRef = useRef<string | null>(null);
   const scanMode = pathname.startsWith("/scan") || pathname.startsWith("/s/") || pathname === "/scanner";
   const activePath = isNavigating && pendingHref ? routePath(pendingHref) : pathname;
   const isQueryNavigation = Boolean(isNavigating && pendingHref && routePath(pendingHref) === pathname);
@@ -109,6 +110,29 @@ export function AppShell({ gymName, viewer, children }: { gymName: string; viewe
     pendingTableRef.current.removeAttribute("aria-busy");
     pendingTableRef.current = null;
   }, [isNavigating]);
+
+  useEffect(() => {
+    const onFilterNavigation = (event: Event) => {
+      const href = (event as CustomEvent<{ href?: string }>).detail?.href;
+      if (!href || pathname !== "/members") return;
+      const target = new URL(href, window.location.origin);
+      const targetHref = currentRoute(target.pathname, target.searchParams.toString());
+      if (targetHref === currentHref) return;
+      pendingFilterHrefRef.current = targetHref;
+      const source = document.querySelector<HTMLElement>(".member-search-filters");
+      if (source) markTablePending(source);
+    };
+    window.addEventListener("member-filter-navigation", onFilterNavigation);
+    return () => window.removeEventListener("member-filter-navigation", onFilterNavigation);
+  }, [currentHref, pathname]);
+
+  useEffect(() => {
+    if (!pendingFilterHrefRef.current || currentHref !== pendingFilterHrefRef.current) return;
+    pendingFilterHrefRef.current = null;
+    pendingTableRef.current?.classList.remove("is-query-updating");
+    pendingTableRef.current?.removeAttribute("aria-busy");
+    pendingTableRef.current = null;
+  }, [currentHref]);
 
   function markTablePending(source: Element) {
     const sortableHeader = document.querySelector<HTMLElement>(".sortable-heading");
