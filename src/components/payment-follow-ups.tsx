@@ -39,7 +39,7 @@ export async function PaymentFollowUps({ page, upcoming, descending }: { page: n
       <Link href={hrefFor(1, false)} className={!upcoming ? "active" : ""} aria-current={!upcoming ? "page" : undefined}>Due & overdue</Link>
       <Link href={hrefFor(1, true)} className={upcoming ? "active" : ""} aria-current={upcoming ? "page" : undefined}>Upcoming 7 days</Link>
     </nav>
-    <section className="table-wrap payment-follow-up-table"><table className="table">
+    <section className="card table-wrap payment-follow-up-table"><table className="table">
       <thead><tr><th>Member</th><th>Membership</th><th>Remaining</th><SortableTableHeader label="Follow-up date" href={hrefFor(1, upcoming, !descending)} active order={descending ? "desc" : "asc"}/><th>Actions</th></tr></thead>
       <tbody>{(data ?? []).map((item) => {
         const membership = item.memberships;

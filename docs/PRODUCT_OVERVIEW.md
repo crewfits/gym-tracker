@@ -52,13 +52,14 @@ The installed scanner PWA limits its navigation to Scanner, Attendance, and Sign
 - Reverse incorrect payments with a reason from the authenticated receipt page instead of deleting them. Renewal creation and all payment rows commit together; a failure rolls back the entire operation.
 - Open owner-reviewed WhatsApp payment/renewal reminders and record only that the handoff was opened.
 - Automatically email activation and renewal handoffs when the member has an email address, attaching the current active QR pass PDF and the relevant receipt PDF when a payment was recorded. Send automated member email reminders once when a membership is inside the seven-day expiry window and once on the first day after expiry; automated sends are deduplicated per membership/reminder kind. Manual resends are allowed only after the owner confirms the prior send.
-- Reminders separates All renewals, Expiring, and Expired. Payment follow-up WhatsApp handoffs are archived from the visible V1 flow while the app operates email-first for membership follow-up.
+- Reminders opens on Payment follow-ups (due today and overdue balances), followed by All renewals, Expiring, and Expired membership queues. The dashboard surfaces the same due-and-overdue payment queue beside expiring memberships; renewal follow-up remains email-first.
 
 ### Daily operations and reporting
 
 - The member directory supports search across all searchable fields or a selected name, phone, FitKiro ID, or Member ID. Record scope is independent of compact Membership, Payment, Attendance, Plan, Expiry date, and QR pass filters. Filter selections update the directory automatically after a short delay; a custom expiry range applies once both dates are valid. Selected values within a multi-select category match any value; categories combine together. The displayed plan and expiry include a scheduled renewal when present. Balance includes non-reverted membership periods. Attendance uses valid check-ins in the gym timezone, with weeks beginning Monday. Search and filters also apply to CSV export; legacy dashboard links retain their original active-roster attendance scope.
 - Member, payment, attendance, and reminder lists are filtered, allowlist-sorted, and paginated in PostgreSQL rather than loading the full gym history into a browser request. The member directory defaults to newest-created first so recently enrolled members remain immediately available for QR sharing.
 - The dashboard uses database aggregates, so counts remain accurate beyond the Data API row cap.
+- The outstanding Members view shows and sorts by the earliest follow-up date among each member's unpaid charges on non-reverted memberships.
 - Attendance shows today, current occupancy, yesterday's missing Check-outs, and searchable/exportable history.
 - Member, payment, and attendance CSV exports are owner-authenticated and reflect the selected operational view.
 - Initial client data uses a validated, pre-backed-up, atomic operator-run import rather than a public import screen.
