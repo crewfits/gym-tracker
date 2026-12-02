@@ -786,6 +786,11 @@ a.card:hover::after { opacity: 1; transform: scale(1.2); }
 .member-column-actions { width: 132px; }
 .members-table-card .table td { padding: 10px; font-size: 13px; }
 .members-table-card .table th { padding: 10px; letter-spacing: 0; }
+.members-table-card > .table.member-table-with-follow-up { min-width: 1190px; }
+.member-table-with-follow-up .member-column-old-id { width: 110px; }
+.member-table-with-follow-up .member-column-name { width: 16%; }
+.member-column-follow-up { width: 145px; }
+.member-follow-up-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .member-contact-phone { display: block; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12px; }
 .member-contact-email, .member-plan-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .member-contact-email { font-size: 11px; margin-top: 3px; }

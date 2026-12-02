@@ -30,6 +30,7 @@ type MemberDirectoryRow = {
   expires_on: string | null;
   membership_status: string;
   balance_paise: number;
+  follow_up_on?: string | null;
   qr_enabled: boolean;
   total_count: number;
   created_at?: string;
@@ -45,6 +46,7 @@ export default async function Members({ searchParams }: PageProps<"/members">) {
     return <><Feedback error={error.message}/><Link className="button secondary" href="/members">Reset search and filters</Link></>;
   }
   const { sort, order } = filters;
+  const showFollowUp = filters.payment === "due";
   let page = filters.page;
   const today = businessDate(gym.timezone);
   const [{ data, error: loadError }, { data: planRows, error: planError }] = await Promise.all([
@@ -89,9 +91,9 @@ export default async function Members({ searchParams }: PageProps<"/members">) {
     <Feedback success={success} error={error}/>
     <MemberSearchFilters filters={filters} plans={(planRows ?? []).map((row: { plan_name: string }) => row.plan_name)} total={total}/>
     <div className="card table-wrap members-table-card">
-      <table className="table">
-        <colgroup><col className="member-column-id"/><col className="member-column-old-id"/><col className="member-column-name"/><col className="member-column-contact"/><col className="member-column-plan"/><col className="member-column-expiry"/><col className="member-column-balance"/><col className="member-column-status"/><col className="member-column-actions"/></colgroup>
-        <thead><tr><SortableTableHeader label="FitKiro ID" href={hrefForSort("member_code", "asc")} active={sort === "member_code"} order={order}/><SortableTableHeader label="Member ID" href={hrefForSort("old_member_id", "asc")} active={sort === "old_member_id"} order={order}/><SortableTableHeader label="Member" href={hrefForSort("name", "asc")} active={sort === "name"} order={order}/><th>Contact</th><th>Plan</th><SortableTableHeader label="Plan end" href={hrefForSort("expires_on", "asc")} active={sort === "expires_on"} order={order}/><SortableTableHeader label="Balance" href={hrefForSort("balance", "desc")} active={sort === "balance"} order={order}/><SortableTableHeader label="Status" href={hrefForSort("status", "asc")} active={sort === "status"} order={order}/><th>Actions</th></tr></thead>
+      <table className={showFollowUp ? "table member-table-with-follow-up" : "table"}>
+        <colgroup><col className="member-column-id"/><col className="member-column-old-id"/><col className="member-column-name"/><col className="member-column-contact"/><col className="member-column-plan"/><col className="member-column-expiry"/><col className="member-column-balance"/>{showFollowUp && <col className="member-column-follow-up"/>}<col className="member-column-status"/><col className="member-column-actions"/></colgroup>
+        <thead><tr><SortableTableHeader label="FitKiro ID" href={hrefForSort("member_code", "asc")} active={sort === "member_code"} order={order}/><SortableTableHeader label="Member ID" href={hrefForSort("old_member_id", "asc")} active={sort === "old_member_id"} order={order}/><SortableTableHeader label="Member" href={hrefForSort("name", "asc")} active={sort === "name"} order={order}/><th>Contact</th><th>Plan</th><SortableTableHeader label="Plan end" href={hrefForSort("expires_on", "asc")} active={sort === "expires_on"} order={order}/><SortableTableHeader label="Balance" href={hrefForSort("balance", "desc")} active={sort === "balance"} order={order}/>{showFollowUp && <SortableTableHeader label="Follow-up date" href={hrefForSort("follow_up_on", "asc")} active={sort === "follow_up_on"} order={order}/>}<SortableTableHeader label="Status" href={hrefForSort("status", "asc")} active={sort === "status"} order={order}/><th>Actions</th></tr></thead>
         <tbody>{rows.map((member) => {
           const displayStatus = member.is_archived ? "archived" : member.membership_status;
           const photoUrl = photoUrls.get(member.profile_photo_path ?? "") ?? null;
@@ -103,6 +105,7 @@ export default async function Members({ searchParams }: PageProps<"/members">) {
             <td><span className="member-plan-name" title={member.plan_name ?? undefined}>{member.plan_name ?? "—"}</span></td>
             <td>{formatDisplayDate(member.expires_on)}</td>
             <td>{formatInr(Number(member.balance_paise), currencyCode)}</td>
+            {showFollowUp && <td className="member-follow-up-date">{formatDisplayDate(member.follow_up_on)}</td>}
             <td><span className={`badge ${displayStatus}`}>{displayStatus.replaceAll("_", " ")}</span></td>
             <td><div className="inline-actions member-row-actions"><Link className="button secondary small member-action-icon" href={`/members/${member.id}`} title="Manage member" aria-label={`Manage ${member.name}`}><UserRoundPen size={16}/></Link>{!member.is_archived && <Link className="button secondary small member-action-icon" href={`/members/${member.id}/qr`} title={member.qr_enabled ? "Share QR pass & receipts" : "Generate QR pass"} aria-label={`${member.qr_enabled ? "Share QR pass and receipts for" : "Generate QR pass for"} ${member.name}`}><Share2 size={16}/></Link>}{!member.is_archived && member.qr_enabled && <ConfirmActionForm action={issueMemberQr} memberId={member.id} message={`Regenerate ${member.name}'s QR? Every old copy will stop working.`} className="button danger small member-action-icon" label={`Regenerate QR for ${member.name}`} icon={<RefreshCw size={16}/>} pendingLabel="Regenerating…"/>}</div></td>
           </tr>;

@@ -2,7 +2,7 @@
 export const searchFields = ["all", "name", "phone", "member_code", "old_member_id"] as const;
 export const membershipOptions = ["active", "expiring", "expired", "upcoming", "not_enrolled"] as const;
 export const qrOptions = ["not_generated", "not_shared", "shared", "disabled"] as const;
-export const memberSorts = ["created_at", "member_code", "old_member_id", "name", "expires_on", "balance", "status"] as const;
+export const memberSorts = ["created_at", "member_code", "old_member_id", "name", "expires_on", "balance", "status", "follow_up_on"] as const;
 export type MemberFilters = {
   q: string;
   field: typeof searchFields[number];
@@ -60,6 +60,10 @@ export function parseMemberFilters(params: Params): MemberFilters {
   if (["visited_this_week", "visited_last_week", "slipping"].includes(legacy)) {
     if (!values("attendance").length) result.attendance = legacy === "slipping" ? "no_this_week" : legacy === "visited_this_week" ? "this_week" : "last_week";
     if (!values("membership").length) result.membership = ["active", "expiring"];
+  }
+  if (result.sort === "follow_up_on" && result.payment !== "due") {
+    result.sort = "created_at";
+    result.order = "desc";
   }
   return result;
 }
