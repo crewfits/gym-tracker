@@ -11,7 +11,7 @@ import { requirePermission } from "@/lib/auth";
 import { businessDate, formatDisplayDate, formatDisplayDateTime, memberOperationalView } from "@/lib/domain";
 
 const pageSize = 50;
-const filters = new Set(["expired", "expiring", "payments"]);
+const filters = new Set(["all", "expired", "expiring", "payments"]);
 const reminderSorts = new Set(["candidate_date", "member_name"]);
 
 type ReminderMembershipRow = { id: string; plan_name: string; starts_on: string; expires_on: string; created_at: string; reverted_at: string | null };
@@ -22,7 +22,7 @@ type EmailEventRow = { id: string; kind: string; status: string; to_email: strin
 export default async function RemindersPage({ searchParams }: { searchParams: Promise<{ filter?: string; timing?: string; page?: string; error?: string; success?: string; sort?: string; order?: string; confirm_email_member?: string; confirm_email_membership?: string; confirm_email_kind?: string; confirm_email_sent_at?: string; confirm_email_to?: string }> }) {
   const params = await searchParams;
   const { supabase, gym } = await requirePermission("reminders.manage");
-  const selectedFilter = typeof params.filter === "string" && filters.has(params.filter) ? params.filter : "";
+  const selectedFilter = typeof params.filter === "string" && filters.has(params.filter) ? params.filter : "payments";
   const requestedPage = Number(params.page ?? "1");
   const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const today = businessDate(gym.timezone);
@@ -53,7 +53,7 @@ export default async function RemindersPage({ searchParams }: { searchParams: Pr
       candidate_date: operational.membership.expires_on,
     }];
   });
-  const filtered = selectedFilter ? allCandidates.filter((candidate) => candidate.candidate_kind === selectedFilter) : allCandidates;
+  const filtered = selectedFilter === "all" ? allCandidates : allCandidates.filter((candidate) => candidate.candidate_kind === selectedFilter);
   const candidates = sortCandidates(filtered, sort, order).slice((page - 1) * pageSize, page * pageSize);
   const total = filtered.length;
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -106,7 +106,7 @@ export default async function RemindersPage({ searchParams }: { searchParams: Pr
         </form>
       </div>
     </section>}
-    <nav className="filter-tabs" aria-label="Reminder queues"><ReminderTab href={filterHref("")} active={!selectedFilter} label="All renewals" count={expiredCount + expiringCount}/><ReminderTab href={filterHref("expiring")} active={selectedFilter === "expiring"} label="Expiring" count={expiringCount}/><ReminderTab href={filterHref("expired")} active={selectedFilter === "expired"} label="Expired" count={expiredCount}/><ReminderTab href="/reminders?filter=payments" active={selectedFilter === "payments"} label="Payment follow-ups"/></nav>
+    <nav className="filter-tabs" aria-label="Reminder queues"><ReminderTab href={filterHref("payments")} active={selectedFilter === "payments"} label="Payment follow-ups"/><ReminderTab href={filterHref("all")} active={selectedFilter === "all"} label="All renewals" count={expiredCount + expiringCount}/><ReminderTab href={filterHref("expiring")} active={selectedFilter === "expiring"} label="Expiring" count={expiringCount}/><ReminderTab href={filterHref("expired")} active={selectedFilter === "expired"} label="Expired" count={expiredCount}/></nav>
     {selectedFilter === "payments" ? <PaymentFollowUps page={page} upcoming={params.timing === "upcoming"} descending={order === "desc"}/> : <>
     <section className="card table-wrap"><table className="table"><thead><tr><SortableTableHeader label="Member" href={hrefForSort("member_name", "asc")} active={sort === "member_name"} order={order}/><th>Reason</th><SortableTableHeader label="Plan date" href={hrefForSort("candidate_date", "asc")} active={sort === "candidate_date"} order={order}/><th>Action</th></tr></thead><tbody>{candidates.map((candidate) => <tr key={`${candidate.candidate_kind}-${candidate.membership_id}`}><td><Link href={`/members/${candidate.member_id}`}><strong>{candidate.member_name}</strong><br/><small className="muted">{candidate.member_code} · {candidate.phone}{candidate.email ? ` · ${candidate.email}` : ""}</small></Link></td><td><strong>{reminderLabel(candidate.candidate_kind)}</strong><br/><small className="muted">{candidate.plan_name}</small></td><td><strong>{formatDisplayDate(candidate.candidate_date)}</strong><br/><small className="muted">{dateLabel(candidate.candidate_kind)}</small></td><td><form action={sendSingleMembershipReminderEmail} className="inline-form"><input type="hidden" name="member_id" value={candidate.member_id}/><input type="hidden" name="membership_id" value={candidate.membership_id}/><input type="hidden" name="candidate_kind" value={candidate.candidate_kind}/><input type="hidden" name="return_path" value={`/reminders?${queryFor({ targetPage: page }).toString()}`.replace(/\?$/, "")}/><SubmitButton className="button secondary small" disabled={!candidate.email} title={candidate.email ? undefined : "Add member email before sending"} pendingLabel="Sending…"><Mail size={14}/> Email reminder</SubmitButton></form></td></tr>)}</tbody></table>{!candidates.length && <div className="empty"><strong>{emptyTitle(selectedFilter)}</strong><br/><span>{emptyDetail(selectedFilter)}</span></div>}</section>
     <div className="pagination"><span className="muted">{total ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total}` : "0 reminders"}</span><div>{page > 1 && <Link className="button secondary small" href={pageHref(page - 1)}>Previous</Link>}{page < pages && <Link className="button secondary small" href={pageHref(page + 1)}>Next</Link>}</div></div>
@@ -125,4 +125,4 @@ function reminderLabel(kind: string) { return kind === "expired" ? "Membership a
 function dateLabel(kind: string) { return kind === "expired" ? "Ended on" : "Plan end date"; }
 function ReminderTab({ href, active, label, count }: { href: string; active: boolean; label: string; count?: number }) { return <Link href={href} className={active ? "active" : ""} aria-current={active ? "page" : undefined}>{label}{count !== undefined && <span>{count}</span>}</Link>; }
 function emptyTitle(filter: string) { return filter === "expired" ? "No expired memberships" : filter === "expiring" ? "No memberships end in the next 7 days" : "No renewal reminders need action"; }
-function emptyDetail(filter: string) { return filter ? "Choose another queue to review other membership reminder types." : "Expiring and expired memberships will appear here automatically."; }
+function emptyDetail(filter: string) { return filter === "all" ? "Expiring and expired memberships will appear here automatically." : "Choose another queue to review other membership reminder types."; }

@@ -52,7 +52,7 @@ The installed scanner PWA limits its navigation to Scanner, Attendance, and Sign
 - Reverse incorrect payments with a reason from the authenticated receipt page instead of deleting them. Renewal creation and all payment rows commit together; a failure rolls back the entire operation.
 - Open owner-reviewed WhatsApp payment/renewal reminders and record only that the handoff was opened.
 - Automatically email activation and renewal handoffs when the member has an email address, attaching the current active QR pass PDF and the relevant receipt PDF when a payment was recorded. Send automated member email reminders once when a membership is inside the seven-day expiry window and once on the first day after expiry; automated sends are deduplicated per membership/reminder kind. Manual resends are allowed only after the owner confirms the prior send.
-- Reminders separates All renewals, Expiring, and Expired. Payment follow-up WhatsApp handoffs are archived from the visible V1 flow while the app operates email-first for membership follow-up.
+- Reminders opens on Payment follow-ups (due today and overdue balances), followed by All renewals, Expiring, and Expired membership queues. The dashboard surfaces the same due-and-overdue payment queue beside expiring memberships; renewal follow-up remains email-first.
 
 ### Daily operations and reporting
 

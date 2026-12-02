@@ -13,13 +13,14 @@ type DashboardSummary = { active_members: number; expiring_members: number; expi
 type ExpiringMember = { id: string; member_code: string; name: string; plan_name: string | null; expires_on: string | null; membership_status: string };
 type DashboardMembershipRow = { id: string; plan_name: string; starts_on: string; expires_on: string; created_at: string; reverted_at: string | null };
 type DashboardMemberRow = { id: string; member_code: string; name: string; is_archived: boolean; memberships: DashboardMembershipRow[] | null };
+type PaymentFollowUp = { id: string; due_on: string; balance_paise: number; memberships: { member_id: string; plan_name: string; members: { name: string; member_code: string } } };
 type MonthlyTrend = { month_start: string; new_members: number; collected_paise: number; payment_count: number; renewals: number };
 type EngagementEvent = { member_id: string; occurred_at: string };
 
 const followupPageSize = 5;
 
-export default async function Dashboard({ searchParams }: { searchParams: Promise<{ view?: string; expiringPage?: string; expiredPage?: string }> }) {
-  const { view, expiringPage: expiringPageParam, expiredPage: expiredPageParam } = await searchParams;
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ view?: string; expiringPage?: string; paymentFollowupPage?: string }> }) {
+  const { view, expiringPage: expiringPageParam, paymentFollowupPage: paymentFollowupPageParam } = await searchParams;
   const { supabase, gym, viewer } = await requireGym();
   const currencyCode = normalizeCurrencyCode(gym.currency_code);
   const showFinancials = canAccess(viewer, "payments.view");
@@ -28,16 +29,28 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const weekStart = startOfWeek(today);
   const previousWeekStart = addDays(weekStart, -7);
   const previousWeekEnd = addDays(weekStart, -1);
-  const [{ data: summaryData, error: summaryError }, { data: statusMembersData, error: statusMembersError }, { data: trendsData, error: trendsError }, { data: engagementData, error: engagementError }] = await Promise.all([
+  const requestedPaymentFollowupPage = positivePage(paymentFollowupPageParam);
+  const paymentFollowupPageSize = 5;
+  const loadPaymentFollowUps = (page: number) => supabase.from("charge_balances").select("id,due_on,balance_paise,memberships!inner(member_id,plan_name,reverted_at,members!inner(name,member_code,is_archived))", { count: "exact" }).eq("gym_id", gym.id).gt("balance_paise", 0).lte("due_on", today).is("memberships.reverted_at", null).eq("memberships.members.is_archived", false).order("due_on", { ascending: true }).order("id").range((page - 1) * paymentFollowupPageSize, page * paymentFollowupPageSize - 1).returns<PaymentFollowUp[]>();
+  const loadPaymentFollowupPage = async () => {
+    const result = await loadPaymentFollowUps(requestedPaymentFollowupPage);
+    if (requestedPaymentFollowupPage > 1 && (result.status === 416 || (!result.error && !result.data?.length))) {
+      return { ...(await loadPaymentFollowUps(1)), page: 1 };
+    }
+    return { ...result, page: requestedPaymentFollowupPage };
+  };
+  const [{ data: summaryData, error: summaryError }, { data: statusMembersData, error: statusMembersError }, { data: trendsData, error: trendsError }, { data: engagementData, error: engagementError }, { data: paymentFollowUpsData, error: paymentFollowUpsError, count: paymentFollowUpsCount, page: paymentFollowupPage }] = await Promise.all([
     supabase.rpc("get_dashboard_summary", { p_today: today }),
     selectedView === "current" ? supabase.from("members").select("id,member_code,name,is_archived,memberships(id,plan_name,starts_on,expires_on,created_at,reverted_at)").eq("gym_id", gym.id).eq("is_archived", false) : Promise.resolve({ data: [], error: null }),
     supabase.rpc("get_dashboard_monthly_trends", { p_today: today, p_months: selectedView === "trends" ? 6 : 2 }),
     selectedView === "current" ? supabase.from("attendance_events").select("member_id,occurred_at").eq("gym_id", gym.id).eq("direction", "entry").is("voided_at", null).gte("occurred_at", `${addDays(previousWeekStart, -1)}T00:00:00.000Z`).lte("occurred_at", `${addDays(today, 2)}T00:00:00.000Z`) : Promise.resolve({ data: [], error: null }),
+    selectedView === "current" && showFinancials ? loadPaymentFollowupPage() : Promise.resolve({ data: [], error: null, count: 0, page: 1 }),
   ]);
   if (summaryError) throw summaryError;
   if (statusMembersError) throw statusMembersError;
   if (trendsError) throw trendsError;
   if (engagementError) throw engagementError;
+  if (paymentFollowUpsError) throw paymentFollowUpsError;
 
   const statusViews = ((statusMembersData ?? []) as DashboardMemberRow[]).map((member) => {
     const operational = memberOperationalView((member.memberships ?? []).filter((membership) => !membership.reverted_at), today);
@@ -58,13 +71,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     total_members: statusViews.length,
   } : (summaryData as DashboardSummary);
   const allExpiring = statusViews.filter((member) => member.membership_status === "expiring").sort(byExpiry);
-  const allExpired = statusViews.filter((member) => member.membership_status === "expired").sort(byExpiry);
   const expiringPages = Math.max(1, Math.ceil(allExpiring.length / followupPageSize));
-  const expiredPages = Math.max(1, Math.ceil(allExpired.length / followupPageSize));
   const expiringPage = Math.min(positivePage(expiringPageParam), expiringPages);
-  const expiredPage = Math.min(positivePage(expiredPageParam), expiredPages);
   const expiring = allExpiring.slice((expiringPage - 1) * followupPageSize, expiringPage * followupPageSize);
-  const expired = allExpired.slice((expiredPage - 1) * followupPageSize, expiredPage * followupPageSize);
+  const paymentFollowupTotal = paymentFollowUpsCount ?? 0;
+  const paymentFollowupPages = Math.max(1, Math.ceil(paymentFollowupTotal / paymentFollowupPageSize));
+  const paymentFollowUps = (paymentFollowUpsData ?? []) as PaymentFollowUp[];
   const trends = (trendsData ?? []) as MonthlyTrend[];
   const engagementEvents = (engagementData ?? []) as EngagementEvent[];
 
@@ -77,11 +89,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       </div>
       <div className="dashboard-hero-actions">{showFinancials && <DashboardViewSelector value={selectedView}/>}<Link className="button" href="/members/new"><UserPlus size={16}/> Add member</Link></div>
     </div>
-    {selectedView === "trends" ? <TrendDashboard trends={trends} currencyCode={currencyCode}/> : <CurrentDashboard summary={summary} statusViews={statusViews} expiring={expiring} expired={expired} expiringTotal={allExpiring.length} expiredTotal={allExpired.length} expiringPage={expiringPage} expiredPage={expiredPage} expiringPages={expiringPages} expiredPages={expiredPages} trends={trends} engagementEvents={engagementEvents} weekStart={weekStart} previousWeekStart={previousWeekStart} previousWeekEnd={previousWeekEnd} gymName={gym.name} timezone={gym.timezone} currencyCode={currencyCode} showFinancials={showFinancials}/>}
+    {selectedView === "trends" ? <TrendDashboard trends={trends} currencyCode={currencyCode}/> : <CurrentDashboard summary={summary} statusViews={statusViews} expiring={expiring} paymentFollowUps={paymentFollowUps} expiringTotal={allExpiring.length} paymentFollowupTotal={paymentFollowupTotal} expiringPage={expiringPage} paymentFollowupPage={paymentFollowupPage} expiringPages={expiringPages} paymentFollowupPages={paymentFollowupPages} trends={trends} engagementEvents={engagementEvents} weekStart={weekStart} previousWeekStart={previousWeekStart} previousWeekEnd={previousWeekEnd} today={today} gymName={gym.name} timezone={gym.timezone} currencyCode={currencyCode} showFinancials={showFinancials}/>}
   </>;
 }
 
-function CurrentDashboard({ summary, statusViews, expiring, expired, expiringTotal, expiredTotal, expiringPage, expiredPage, expiringPages, expiredPages, trends, engagementEvents, weekStart, previousWeekStart, previousWeekEnd, gymName, timezone, currencyCode, showFinancials }: { summary: DashboardSummary; statusViews: ExpiringMember[]; expiring: ExpiringMember[]; expired: ExpiringMember[]; expiringTotal: number; expiredTotal: number; expiringPage: number; expiredPage: number; expiringPages: number; expiredPages: number; trends: MonthlyTrend[]; engagementEvents: EngagementEvent[]; weekStart: string; previousWeekStart: string; previousWeekEnd: string; gymName: string; timezone: string; currencyCode: CurrencyCode; showFinancials: boolean }) {
+function CurrentDashboard({ summary, statusViews, expiring, paymentFollowUps, expiringTotal, paymentFollowupTotal, expiringPage, paymentFollowupPage, expiringPages, paymentFollowupPages, trends, engagementEvents, weekStart, previousWeekStart, previousWeekEnd, today, gymName, timezone, currencyCode, showFinancials }: { summary: DashboardSummary; statusViews: ExpiringMember[]; expiring: ExpiringMember[]; paymentFollowUps: PaymentFollowUp[]; expiringTotal: number; paymentFollowupTotal: number; expiringPage: number; paymentFollowupPage: number; expiringPages: number; paymentFollowupPages: number; trends: MonthlyTrend[]; engagementEvents: EngagementEvent[]; weekStart: string; previousWeekStart: string; previousWeekEnd: string; today: string; gymName: string; timezone: string; currencyCode: CurrencyCode; showFinancials: boolean }) {
   const healthTotal = Math.max(1, Number(summary.active_members) + Number(summary.expiring_members) + Number(summary.expired_members));
   const activeAngle = (Number(summary.active_members) / healthTotal) * 360;
   const expiringAngle = activeAngle + (Number(summary.expiring_members) / healthTotal) * 360;
@@ -97,12 +109,12 @@ function CurrentDashboard({ summary, statusViews, expiring, expired, expiringTot
   const previousEngagementRate = Math.min(100, Math.round((previousWeekVisitors / activeRoster) * 100));
   const slippingMembers = Math.max(0, Number(summary.active_members) - currentWeekVisitors);
   const priorityAreaCount = [Number(summary.expiring_members), Number(summary.expired_members), showFinancials ? Number(summary.pending_accounts) : 0].filter(Boolean).length;
-  const followupHref = (kind: "expiring" | "expired", targetPage: number) => {
+  const followupHref = (kind: "expiring" | "payments", targetPage: number) => {
     const query = new URLSearchParams();
     const nextExpiringPage = kind === "expiring" ? targetPage : expiringPage;
-    const nextExpiredPage = kind === "expired" ? targetPage : expiredPage;
+    const nextPaymentFollowupPage = kind === "payments" ? targetPage : paymentFollowupPage;
     if (nextExpiringPage > 1) query.set("expiringPage", String(nextExpiringPage));
-    if (nextExpiredPage > 1) query.set("expiredPage", String(nextExpiredPage));
+    if (nextPaymentFollowupPage > 1) query.set("paymentFollowupPage", String(nextPaymentFollowupPage));
     return `/?${query.toString()}`.replace(/\?$/, "");
   };
 
@@ -161,7 +173,7 @@ function CurrentDashboard({ summary, statusViews, expiring, expired, expiringTot
     </div>
 
     <div className="dashboard-overview">
-      <div className="dashboard-followup-grid">
+      <div className={`dashboard-followup-grid${showFinancials ? "" : " single"}`}>
         <section className="card">
           <div className="section-head">
             <div className="section-head-copy"><span className="eyebrow">Member follow-up</span><h2>Expiring in 7 days</h2><span className="muted">Open an individual reminder before the membership ends.</span></div>
@@ -174,17 +186,17 @@ function CurrentDashboard({ summary, statusViews, expiring, expired, expiringTot
           <Pagination page={expiringPage} pages={expiringPages} total={expiringTotal} label="expiring memberships" pageSize={followupPageSize} hrefForPage={(targetPage) => followupHref("expiring", targetPage)}/>
         </section>
 
-        <section className="card">
+        {showFinancials && <section className="card">
           <div className="section-head">
-            <div className="section-head-copy"><span className="eyebrow">Recovery watch</span><h2>Already expired</h2><span className="muted">Members whose access has already ended.</span></div>
-            <Link className="text-link" href="/reminders?filter=expired">Open reminders <ArrowRight size={15}/></Link>
+            <div className="section-head-copy"><span className="eyebrow">Payment recovery</span><h2>Payment follow-ups</h2><span className="muted">Outstanding balances due today or overdue.</span></div>
+            <Link className="text-link" href="/reminders?filter=payments">Open follow-ups <ArrowRight size={15}/></Link>
           </div>
           <div className="table-wrap">
-            <table className="table"><thead><tr><th>Member</th><th>Plan</th><th>Ended on</th><th>Status</th></tr></thead><tbody>{expired.map((item) => <tr key={item.id}><td><Link href={`/members/${item.id}`}><strong>{item.name}</strong><br/><small className="muted">{item.member_code}</small></Link></td><td>{item.plan_name ?? "—"}</td><td>{formatDisplayDate(item.expires_on)}</td><td><span className="badge expired">Expired</span></td></tr>)}</tbody></table>
-            {!expired.length && <div className="empty">No expired memberships right now.</div>}
+            <table className="table"><thead><tr><th>Member</th><th>Plan</th><th>Outstanding</th><th>Follow-up</th></tr></thead><tbody>{paymentFollowUps.map((item) => <tr key={item.id}><td><Link href={`/members/${item.memberships.member_id}`}><strong>{item.memberships.members.name}</strong><br/><small className="muted">{item.memberships.members.member_code}</small></Link></td><td>{item.memberships.plan_name}</td><td><strong>{formatInr(Number(item.balance_paise), currencyCode)}</strong></td><td><strong>{formatDisplayDate(item.due_on)}</strong><br/><span className={`badge ${item.due_on < today ? "expired" : "expiring"}`}>{item.due_on < today ? "Overdue" : "Due today"}</span></td></tr>)}</tbody></table>
+            {!paymentFollowUps.length && <div className="empty">No outstanding payments need follow-up today.</div>}
           </div>
-          <Pagination page={expiredPage} pages={expiredPages} total={expiredTotal} label="expired memberships" pageSize={followupPageSize} hrefForPage={(targetPage) => followupHref("expired", targetPage)}/>
-        </section>
+          <Pagination page={paymentFollowupPage} pages={paymentFollowupPages} total={paymentFollowupTotal} label="payment follow-ups" pageSize={5} hrefForPage={(targetPage) => followupHref("payments", targetPage)}/>
+        </section>}
       </div>
     </div>
   </div>;
