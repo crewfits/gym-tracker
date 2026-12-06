@@ -25,7 +25,7 @@ This workload does not require microservices, multi-location architecture, datab
 - Optionally attach one private member profile photo for owner/operator identity verification.
 - Select a package and membership start/expiry dates.
 - Show active, expiring, expired, outstanding, and archived states.
-- Renew a membership without losing earlier membership history.
+- Renew a membership once all balances on earlier periods are settled. Keep earlier membership history and collect each unpaid charge against its own period.
 - Default the member list to operationally relevant records; allow explicit archived/all views.
 
 Old members are archived, not deleted. Archived members do not receive reminders and cannot use a QR pass, but their history remains available.

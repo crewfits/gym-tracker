@@ -4,7 +4,7 @@ const required = (label: string) => z.string().trim().min(1, `${label} is requir
 const amount = (label: string) => required(label).refine(v => /^\d+(\.\d{1,2})?$/.test(v), `${label} must be a positive amount or zero, with at most 2 decimal places.`).transform(v => Math.round(Number(v) * 100));
 export const newMemberSchema = z.object({
   name: required("Full name"),
-  phone: required("Phone number").refine(v => /^\+?[\d\s()-]+$/.test(v) && (v.startsWith("+") ? v.replace(/\D/g, "").length >= 10 && v.replace(/\D/g, "").length <= 15 : /^\d{10}$/.test(v.replace(/\D/g, ""))), "Enter a 10-digit phone number, or include + and the country code for an international number."),
+  phone: required("Phone number").refine(v => /^\+?[\d\s()-]+$/.test(v) && (v.startsWith("+") ? v.replace(/\D/g, "").length >= 10 && v.replace(/\D/g, "").length <= 15 : /^\d{10}$/.test(v.replace(/\D/g, ""))), "Use 10 digits or include + and the country code."),
   email: z.email("Enter a valid email address.").or(z.literal("")), old_member_id: z.string().trim().max(100, "Old member ID must be 100 characters or fewer.").optional().default(""), notes: z.string(),
   generate_qr: z.string().optional(), shared_phone: z.string().optional(),
   plan_id: z.uuid("Select a membership plan."),

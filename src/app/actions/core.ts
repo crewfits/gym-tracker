@@ -113,8 +113,13 @@ export async function createMember(formData: FormData): Promise<CreateMemberResu
 
 export async function updateMember(formData: FormData) {
   const id = String(formData.get("id"));
+  const parsed = z.object({ name: text, phone: z.string().trim().min(7), email: z.email().or(z.literal("")), old_member_id: z.string().trim().max(100), notes: z.string(), is_archived: z.string().optional() }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    const fields = [...new Set(parsed.error.issues.map(issue => String(issue.path[0])))];
+    redirect(`/members/${id}?${new URLSearchParams({ invalid_profile_fields: fields.join(",") })}#member-details`);
+  }
+  const input = parsed.data;
   try {
-    const input = z.object({ name: text, phone: z.string().trim().min(7), email: z.email().or(z.literal("")), old_member_id: z.string().trim().max(100), notes: z.string(), is_archived: z.string().optional() }).parse(Object.fromEntries(formData));
     const { supabase, gym } = await requirePermission("members.manage");
     const selectedPhoto = photoInput(formData);
     const { data: existing, error: existingError } = await supabase.from("members").select("profile_photo_path").eq("id", id).eq("gym_id", gym.id).maybeSingle();
