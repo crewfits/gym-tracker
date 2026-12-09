@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type ComponentPropsWithoutRef, type KeyboardEvent } from "react";
 import { Check, ChevronDown } from "lucide-react";
 
 /** Accessible, reusable styled select for compact form controls. */
-export function DropdownSelect<T extends string>({ value, options, onChange, label, className = "" }: {
+export function DropdownSelect<T extends string>({ value, options, onChange, label, className = "", triggerProps }: {
   value: T;
   options: { value: T; label: string }[];
   onChange: (value: T) => void;
   label: string;
   className?: string;
+  triggerProps?: Pick<ComponentPropsWithoutRef<"button">, "id" | "aria-invalid" | "aria-describedby" | "disabled">;
 }) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(Math.max(0, options.findIndex((option) => option.value === value)));
@@ -111,7 +112,7 @@ export function DropdownSelect<T extends string>({ value, options, onChange, lab
   }
 
   return <div ref={root} className={`dropdown-select ${className}`} onKeyDown={onKeyDown}>
-    <button ref={trigger} type="button" className="dropdown-select-trigger" aria-label={label} aria-haspopup="listbox" aria-expanded={open} aria-controls={listId} onClick={() => open ? (setOpen(false), trigger.current?.focus()) : openAt(Math.max(0, options.findIndex((option) => option.value === value)))}>
+    <button {...triggerProps} ref={trigger} type="button" className="dropdown-select-trigger" aria-label={label} aria-haspopup="listbox" aria-expanded={open} aria-controls={listId} onClick={() => open ? (setOpen(false), trigger.current?.focus()) : openAt(Math.max(0, options.findIndex((option) => option.value === value)))}>
       <span>{selected?.label ?? "Select"}</span><ChevronDown size={15} aria-hidden="true"/>
     </button>
     {open && <div id={listId} className="dropdown-select-menu" role="listbox" aria-label={label}>

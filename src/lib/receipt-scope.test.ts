@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { customerReceiptSummary } from "./receipt-scope";
+import { customerReceiptSummary, groupPaymentsByReceipt } from "./receipt-scope";
+
+it("orders receipts chronologically and keeps split payments in the same receipt", () => {
+  const first = { id: "first", operation_id: null, created_at: "2026-11-17T10:00:00Z" };
+  const middle = { id: "middle", operation_id: "split", created_at: "2026-12-09T10:00:00Z" };
+  const split = { id: "middle-split", operation_id: "split", created_at: "2026-12-09T10:00:00Z" };
+  const last = { id: "last", operation_id: "settlement", created_at: "2026-12-12T10:00:00Z" };
+
+  expect(groupPaymentsByReceipt([last, middle, first, split])).toEqual([[first], [middle, split], [last]]);
+});
 
 const payments = [
   {

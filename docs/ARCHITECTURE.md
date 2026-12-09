@@ -133,7 +133,7 @@ gyms
 
 - Plans are reusable templates.
 - Membership rows snapshot the applied plan name, duration, start date, and expiry date.
-- Renewals create new membership history rather than overwriting previous memberships.
+- Renewals create a new membership period and preserve earlier history. Apply `20261205164000_require_settled_balance_before_renewal.sql` before deploying the renewal UI. The shared `create_membership_charge` function locks the member and checks for positive charge balances on non-reverted periods before inserting a new membership. This covers transactional renewals and existing-member enrollment callers. Completed payment operation retries return the original result before attempting creation. Existing unpaid charges remain individually collectible.
 - Saved membership corrections are owner-only and require a reason. The browser uses the selected plan template to update its fee and calculate the inclusive expiry date, while the database function remains the authorization, tenant-isolation, charge-validation, payment, reversal, and idempotency boundary. The owner enters one final amount paid for the corrected membership; the database records only a positive difference, reverses any excess internally, and leaves any shortfall as the ordinary outstanding balance. `payment_operations.payload.reason` retains the correction reason; `list_transactions` exposes it internally from either that operation or the associated reversal audit so it remains searchable. Customer-facing and emailed receipts use ordinary payment language and omit correction and reversal audit details.
 - Active access is determined from membership dates in the gym timezone. 12
 

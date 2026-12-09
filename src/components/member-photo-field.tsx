@@ -2,7 +2,7 @@
 
 import { Camera, ImageUp, Trash2, X } from "lucide-react";
 import NextImage from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 type Props = {
   existingUrl?: string | null;
@@ -75,13 +75,17 @@ export function MemberPhotoField({ existingUrl, memberName, onPhotoChange, submi
   const fallbackCaptureInputRef = useRef<HTMLInputElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const dialogTitleId = useId();
+  const cameraRequest = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const submittingRef = useRef(false);
   const [preview, setPreview] = useState(existingUrl ?? "");
   const [dataUrl, setDataUrl] = useState("");
   const [removed, setRemoved] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
-  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraStatus, setCameraStatus] = useState("");
+  const [cameraReady, setCameraReady] = useState(false);
   const [cameraDevices, setCameraDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const initials = (memberName ?? "Member").trim().slice(0, 1).toUpperCase() || "M";
@@ -92,13 +96,22 @@ export function MemberPhotoField({ existingUrl, memberName, onPhotoChange, submi
   }, [submissionPending]);
 
   function stopCamera() {
+    cameraRequest.current++;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
-    setCameraOpen(false);
+    setCameraReady(false);
+    dialogRef.current?.close();
   }
 
-  useEffect(() => () => stopCamera(), []);
+  useEffect(() => {
+    const request = cameraRequest;
+    const stream = streamRef;
+    return () => {
+      request.current++;
+      stream.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
 
   useEffect(() => {
     if (!hasPendingPhotoChange) return;
@@ -130,21 +143,6 @@ export function MemberPhotoField({ existingUrl, memberName, onPhotoChange, submi
     };
   }, [hasPendingPhotoChange]);
 
-  useEffect(() => {
-    const video = videoRef.current;
-    const stream = streamRef.current;
-    if (!cameraOpen || !video || !stream) return;
-    video.srcObject = stream;
-    void video.play().catch(() => setStatus("Camera opened, but preview could not start. Try another camera or upload a photo."));
-  }, [cameraOpen]);
-
-  async function refreshCameraDevices() {
-    const devices = await navigator.mediaDevices.enumerateDevices();
-    const cameras = devices.filter((device) => device.kind === "videoinput");
-    setCameraDevices(cameras);
-    return cameras;
-  }
-
   async function openCamera(deviceId = selectedDeviceId) {
     if (!cameraSupported()) {
       setStatus("Live camera is not supported here. Use upload photo instead.");
@@ -152,29 +150,43 @@ export function MemberPhotoField({ existingUrl, memberName, onPhotoChange, submi
       return;
     }
 
-    setStatus("Requesting camera permission...");
-    stopCamera();
-    setCameraOpen(true);
+    const dialog = dialogRef.current;
+    const video = videoRef.current;
+    if (!dialog || !video) return;
+    if (!dialog.open) dialog.showModal();
+    const request = ++cameraRequest.current;
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    video.srcObject = null;
+    setCameraReady(false);
+    setCameraStatus("Starting camera…");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: "user" },
       });
+      if (cameraRequest.current !== request) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
-      setCameraOpen(true);
-      window.setTimeout(() => {
-        if (!videoRef.current || streamRef.current !== stream) return;
-        videoRef.current.srcObject = stream;
-        void videoRef.current.play().catch(() => setStatus("Camera opened, but preview could not start. Try another camera or upload a photo."));
-      }, 0);
-      const cameras = await refreshCameraDevices();
+      video.srcObject = stream;
+      await video.play();
+      if (cameraRequest.current !== request) return;
+      setCameraReady(true);
+      setCameraStatus("Center the member’s face in the preview.");
       const activeDeviceId = stream.getVideoTracks()[0]?.getSettings().deviceId;
-      if (activeDeviceId) setSelectedDeviceId(activeDeviceId);
-      else if (!selectedDeviceId && cameras[0]) setSelectedDeviceId(cameras[0].deviceId);
-      setStatus("Camera ready. Align the member face and capture.");
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      if (cameraRequest.current !== request) return;
+      const cameras = devices.filter((device) => device.kind === "videoinput");
+      setCameraDevices(cameras);
+      setSelectedDeviceId(activeDeviceId ?? deviceId ?? cameras[0]?.deviceId ?? "");
     } catch (error) {
-      stopCamera();
-      setStatus(error instanceof DOMException && error.name === "NotAllowedError" ? "Camera permission is blocked for this site. Click the camera/tune icon near the address bar, allow Camera, then try again." : "Could not open camera. Try upload photo instead.");
+      if (cameraRequest.current !== request) return;
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      video.srcObject = null;
+      setCameraStatus(error instanceof DOMException && error.name === "NotAllowedError" ? "Allow camera access in your browser, then reopen Capture photo." : "Could not start the camera. Try another camera or upload a photo.");
     }
   }
 
@@ -186,11 +198,13 @@ export function MemberPhotoField({ existingUrl, memberName, onPhotoChange, submi
   async function captureFromCamera() {
     const video = videoRef.current;
     if (!video || !video.videoWidth || !video.videoHeight) {
-      setStatus("Camera preview is not ready yet.");
+      setCameraStatus("Camera preview is not ready yet.");
       return;
     }
 
-    setStatus("Preparing captured photo...");
+    const request = cameraRequest.current;
+    setCameraReady(false);
+    setCameraStatus("Preparing captured photo…");
     const sourceSize = Math.min(video.videoWidth, video.videoHeight);
     const sourceX = Math.floor((video.videoWidth - sourceSize) / 2);
     const sourceY = Math.floor((video.videoHeight - sourceSize) / 2);
@@ -199,12 +213,13 @@ export function MemberPhotoField({ existingUrl, memberName, onPhotoChange, submi
     canvas.height = maxSide;
     const context = canvas.getContext("2d");
     if (!context) {
-      setStatus("This browser cannot capture the photo.");
+      setCameraStatus("This browser cannot capture the photo.");
       return;
     }
     context.drawImage(video, sourceX, sourceY, sourceSize, sourceSize, 0, 0, maxSide, maxSide);
     try {
       const compressed = await compressCanvas(canvas);
+      if (cameraRequest.current !== request) return;
       setPreview(compressed.dataUrl);
       setDataUrl(compressed.dataUrl);
       onPhotoChange?.();
@@ -212,7 +227,9 @@ export function MemberPhotoField({ existingUrl, memberName, onPhotoChange, submi
       setStatus(`Captured photo ready · ${Math.max(1, Math.round(compressed.size / 1024))} KB. Click Save profile to upload.`);
       stopCamera();
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not prepare captured photo");
+      if (cameraRequest.current !== request) return;
+      setCameraReady(true);
+      setCameraStatus(error instanceof Error ? error.message : "Could not prepare captured photo");
     }
   }
 
@@ -252,23 +269,28 @@ export function MemberPhotoField({ existingUrl, memberName, onPhotoChange, submi
     </div>
     <div className="member-photo-actions">
       <button className="button secondary small" type="button" onClick={() => void openCamera()}><Camera size={14}/> Capture photo</button>
-      <button className="button secondary small" type="button" onClick={() => uploadInputRef.current?.click()}><ImageUp size={14}/> {preview ? "Upload replacement" : "Upload photo"}</button>
+      <button className="button secondary small member-photo-upload" type="button" onClick={() => uploadInputRef.current?.click()}><ImageUp size={14}/> {preview ? "Upload replacement" : "Upload photo"}</button>
       {preview && <button className="button danger small" type="button" onClick={removePhoto}><Trash2 size={14}/> Remove</button>}
       <input ref={fallbackCaptureInputRef} type="file" accept="image/*" capture="user" hidden onChange={(event) => void choosePhoto(event.target.files?.[0])}/>
       <input ref={uploadInputRef} type="file" accept="image/*" hidden onChange={(event) => void choosePhoto(event.target.files?.[0])}/>
       {status && <small className="muted">{status}</small>}
-      {cameraOpen && <div className="camera-panel">
-        <video ref={videoRef} className="camera-preview" playsInline muted autoPlay/>
+      <dialog ref={dialogRef} className="member-camera-dialog" aria-labelledby={dialogTitleId} onCancel={(event) => { event.preventDefault(); stopCamera(); }}>
+        <header className="member-camera-header">
+          <h2 id={dialogTitleId}>Capture member photo</h2>
+          <button type="button" className="button secondary small" aria-label="Close camera" onClick={stopCamera}><X size={16}/></button>
+        </header>
+        <video ref={videoRef} className="camera-preview" aria-label="Live camera preview" playsInline muted autoPlay/>
+        <p className="muted member-camera-status" role="status">{cameraStatus}</p>
         {cameraDevices.length > 1 && <label className="camera-select">Camera
           <select value={selectedDeviceId} onChange={(event) => void chooseCamera(event.target.value)}>
             {cameraDevices.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Camera ${index + 1}`}</option>)}
           </select>
         </label>}
         <div className="camera-actions">
-          <button className="button small" type="button" onClick={() => void captureFromCamera()}><Camera size={14}/> Use this photo</button>
+          <button className="button small" type="button" disabled={!cameraReady} onClick={() => void captureFromCamera()}><Camera size={14}/> Use this photo</button>
           <button className="button secondary small" type="button" onClick={stopCamera}><X size={14}/> Cancel</button>
         </div>
-      </div>}
+      </dialog>
     </div>
   </div>;
 }

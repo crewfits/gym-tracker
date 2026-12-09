@@ -113,8 +113,13 @@ export async function createMember(formData: FormData): Promise<CreateMemberResu
 
 export async function updateMember(formData: FormData) {
   const id = String(formData.get("id"));
+  const parsed = z.object({ name: text, phone: z.string().trim().min(7), email: z.email().or(z.literal("")), old_member_id: z.string().trim().max(100), notes: z.string(), is_archived: z.string().optional() }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    const fields = [...new Set(parsed.error.issues.map(issue => String(issue.path[0])))];
+    redirect(`/members/${id}?${new URLSearchParams({ invalid_profile_fields: fields.join(",") })}#member-details`);
+  }
+  const input = parsed.data;
   try {
-    const input = z.object({ name: text, phone: z.string().trim().min(7), email: z.email().or(z.literal("")), old_member_id: z.string().trim().max(100), notes: z.string(), is_archived: z.string().optional() }).parse(Object.fromEntries(formData));
     const { supabase, gym } = await requirePermission("members.manage");
     const selectedPhoto = photoInput(formData);
     const { data: existing, error: existingError } = await supabase.from("members").select("profile_photo_path").eq("id", id).eq("gym_id", gym.id).maybeSingle();
@@ -335,19 +340,34 @@ export async function recordPayment(formData: FormData) {
   } catch (e) { fail(`/members/${memberId}/pay?charge=${chargeId}`, e); }
 }
 
+async function saveChargeDueDate(formData: FormData, memberId: string) {
+  const input = z.object({ charge_id: z.uuid(), due_on: z.iso.date() }).parse(Object.fromEntries(formData));
+  const { supabase, gym } = await requirePermission("reminders.manage");
+  const { data: charge, error: chargeError } = await supabase.from("charges")
+    .select("id,memberships!inner(member_id,reverted_at)").eq("id", input.charge_id).eq("gym_id", gym.id)
+    .eq("memberships.member_id", memberId).is("memberships.reverted_at", null).maybeSingle();
+  if (chargeError) throw chargeError;
+  if (!charge) throw new Error("Membership charge not found");
+  const { error } = await supabase.from("charges").update({ due_on: input.due_on }).eq("id", input.charge_id).eq("gym_id", gym.id);
+  if (error) throw error;
+  return input.due_on;
+}
+
+export async function updateChargeDueDateInline(formData: FormData) {
+  try {
+    const dueOn = await saveChargeDueDate(formData, String(formData.get("member_id")));
+    revalidatePath("/", "layout");
+    return { ok: true as const, dueOn };
+  } catch (error) {
+    return { ok: false as const, error: actionErrorMessage(error) };
+  }
+}
+
 export async function updateChargeDueDate(formData: FormData) {
   const memberId = String(formData.get("member_id"));
   const returnPath = formData.get("return_path") === "/reminders?filter=payments" ? "/reminders?filter=payments" : `/members/${memberId}`;
   try {
-    const input = z.object({ charge_id: z.uuid(), due_on: z.iso.date() }).parse(Object.fromEntries(formData));
-    const { supabase, gym } = await requirePermission("reminders.manage");
-    const { data: charge, error: chargeError } = await supabase.from("charges")
-      .select("id,memberships!inner(member_id,reverted_at)").eq("id", input.charge_id).eq("gym_id", gym.id)
-      .eq("memberships.member_id", memberId).is("memberships.reverted_at", null).maybeSingle();
-    if (chargeError) throw chargeError;
-    if (!charge) throw new Error("Membership charge not found");
-    const { error } = await supabase.from("charges").update({ due_on: input.due_on }).eq("id", input.charge_id).eq("gym_id", gym.id);
-    if (error) throw error;
+    await saveChargeDueDate(formData, memberId);
     done(returnPath, "Payment follow-up date updated");
   } catch (error) {
     fail(returnPath, error);
