@@ -26,7 +26,7 @@ function logicalBackFallback(pathname: string): string {
   if (memberTask) return `/members/${memberTask[1]}`;
   if (/^\/members\/[^/]+$/.test(pathname) || pathname === "/members/new") return "/members";
   if (/^\/plans\/[^/]+\/edit$/.test(pathname)) return "/plans";
-  if (/^\/receipts\/[^/]+$/.test(pathname)) return "/transactions";
+  if (/^\/(?:payments|receipts)\/[^/]+$/.test(pathname)) return "/transactions";
   if (/^\/scan\/[^/]+$/.test(pathname) || pathname === "/scanner") return "/attendance";
   return "/";
 }
@@ -45,6 +45,7 @@ function routeTitle(pathname: string): string {
   if (pathname === "/scanner") return "QR scanner";
   if (/^\/scan\/[^/]+$/.test(pathname) || /^\/s\/[^/]+$/.test(pathname)) return "QR attendance";
   if (pathname === "/transactions") return "Transactions";
+  if (/^\/payments\/[^/]+$/.test(pathname)) return "Payment recorded";
   if (/^\/receipts\/[^/]+$/.test(pathname)) return "Payment receipt";
   if (pathname === "/plans") return "Membership plans";
   if (/^\/plans\/[^/]+\/edit$/.test(pathname)) return "Edit membership plan";

@@ -151,7 +151,7 @@ export function MembershipForm({ memberId, plans, handlers = [], defaultHandlerI
         <div className="summary-lines">
           <div className="summary-group">
             <h3>Membership</h3>
-            <div className="summary-line"><span>Membership start</span><strong>{formatDisplayDate(effectiveStartDate)}</strong></div>
+            <div className="summary-line"><span>{effectiveStartDate === startDate ? "Renewal date" : "Membership start"}</span><strong>{formatDisplayDate(effectiveStartDate)}</strong></div>
             <div className="summary-line"><span>Plan end date</span><strong>{formatDisplayDate(endDate)}</strong></div>
           </div>
           <div className="summary-group">

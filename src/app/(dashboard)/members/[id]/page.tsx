@@ -1,9 +1,10 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, CalendarDays, Check, CircleAlert, Clock, CreditCard, Plus, RefreshCw, Share2, UserRound } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, ChevronDown, CircleAlert, Clock, CreditCard, History, Plus, ReceiptText, RefreshCw, Share2, UserRound } from "lucide-react";
 import { correctMembershipHistory, reactivateMember, removeMistakenRenewal, updateChargeDueDate, updateMember } from "@/app/actions/core";
 import { renewWithPayments } from "@/app/actions/split-payments";
+import { FollowUpDatePopover } from "@/components/follow-up-date-popover";
 import { Feedback } from "@/components/feedback";
 import { MemberContactFields } from "@/components/member-contact-fields";
 import { MemberPhotoField } from "@/components/member-photo-field";
@@ -15,6 +16,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { requirePermission } from "@/lib/auth";
 import { businessDate, formatDisplayDate, formatDisplayDateTime, formatInr, memberOperationalView, membershipRemainingDays, membershipStatus, normalizeCurrencyCode, paymentStatus } from "@/lib/domain";
 import { signedMemberPhotoUrl } from "@/lib/member-photo";
+import { hasPermission } from "@/lib/permissions";
 import { loadStaffHandlers, roleLabel } from "@/lib/staff-handlers";
 import type { Plan } from "@/lib/types";
 
@@ -58,6 +60,9 @@ export default async function MemberDetail({ params, searchParams }: PageProps<"
   const latest = enriched[0];
   const effective = memberOperationalView(enriched, today);
   const currentMembership = enriched.find(({ starts_on, expires_on }) => starts_on <= today && expires_on >= today);
+  const historyMemberships = [...enriched].sort((left, right) =>
+    Number(right.id === currentMembership?.id) - Number(left.id === currentMembership?.id)
+    || right.starts_on.localeCompare(left.starts_on));
   const displayedMembership = currentMembership ?? effective.membership;
   const planStatus = displayedMembership && membershipStatus(displayedMembership.starts_on, displayedMembership.expires_on, today);
   const planDays = displayedMembership ? membershipRemainingDays(planStatus === "upcoming" ? displayedMembership.starts_on : displayedMembership.expires_on, today) : 0;
@@ -77,6 +82,9 @@ export default async function MemberDetail({ params, searchParams }: PageProps<"
   const showRenewalBlocker = !member.is_archived && hasUnpaidMemberships;
   const hasMultipleUnpaidMemberships = unpaidMemberships.length > 1;
   const singleUnpaidMembership = unpaidMemberships.length === 1 ? unpaidMemberships[0] : undefined;
+  const followUpCharge = singleUnpaidMembership?.charge;
+  const canUpdateFollowUp = hasPermission({ role }, "reminders.manage");
+  const canViewReceipts = hasPermission({ role }, "receipts.view");
   const settlementHref = hasUnpaidMemberships && !hasMultipleUnpaidMemberships
     ? `/members/${id}/pay?charge=${unpaidMemberships[0].charge!.id}`
     : "#outstanding-payments";
@@ -173,11 +181,11 @@ export default async function MemberDetail({ params, searchParams }: PageProps<"
                     />}
                   </dd>}
                   {hasMultipleUnpaidMemberships && <dd className="member-summary-detail"><span className="member-overview-tag member-overview-follow-up">{unpaidMemberships.length} unpaid periods</span></dd>}
-                  {singleUnpaidMembership?.charge?.due_on && <dd className="member-summary-detail">
-                    <span className="member-overview-tag member-overview-follow-up">
+                  {followUpCharge && <dd className="member-summary-detail member-overview-follow-up-detail">
+                    {canUpdateFollowUp ? <FollowUpDatePopover key={followUpCharge.id} memberId={id} chargeId={followUpCharge.id} dueOn={followUpCharge.due_on}/> : followUpCharge.due_on && <span className="member-overview-tag member-overview-follow-up">
                       <CalendarDays size={13} aria-hidden="true"/>
-                      <span>Follow-up <time dateTime={singleUnpaidMembership.charge.due_on}>{formatDisplayDate(singleUnpaidMembership.charge.due_on)}</time></span>
-                    </span>
+                      <span>Follow-up <time dateTime={followUpCharge.due_on}>{formatDisplayDate(followUpCharge.due_on)}</time></span>
+                    </span>}
                   </dd>}
                 </div>
               </dl>
@@ -212,58 +220,95 @@ export default async function MemberDetail({ params, searchParams }: PageProps<"
         </section>
       } history={
         <section className="member-history-section">
-          <h2>Membership history <span className="muted">({enriched.length})</span></h2>
+          <header className="form-section-head membership-history-heading">
+            <span className="form-step"><History size={17} aria-hidden="true"/></span>
+            <div>
+              <h2>Membership history</h2>
+              <p>{enriched.length} membership {enriched.length === 1 ? "period" : "periods"}</p>
+            </div>
+          </header>
           <div className="membership-list">
-            {enriched.map((membership, membershipIndex) => {
+            {historyMemberships.map((membership) => {
               const status = membershipStatus(membership.starts_on, membership.expires_on, today);
-              const paidStatus = paymentStatus(Number(membership.charge?.total_paise ?? 0), membership.paid);
               const charge = membership.charge;
-              return <details className="membership-record" key={membership.id}>
+              const paidStatus = charge && paymentStatus(Number(charge.total_paise), membership.paid);
+              const handler = handlerName(membership.handled_by);
+
+              return <details className="membership-record" data-current={membership.id === currentMembership?.id} key={membership.id}>
                 <summary>
                   <span className="membership-record-main">
                     <strong>{membership.plan_name}</strong>
-                    <span className="muted">{formatDisplayDate(membership.starts_on)} - {formatDisplayDate(membership.expires_on)}{membership.date_overridden ? " · custom expiry" : ""}{handlerName(membership.handled_by) ? ` · handled by ${handlerName(membership.handled_by)}` : ""}</span>
+                    <span className="muted">{formatDisplayDate(membership.starts_on)} – {formatDisplayDate(membership.expires_on)}{membership.date_overridden ? " · Custom expiry" : ""}</span>
                   </span>
                   <span className="membership-record-meta">
+                    {charge && <strong className="membership-record-amount">{formatInr(Number(charge.total_paise), currencyCode)}</strong>}
                     <span className={`badge ${status}`}>{statusLabel(status)}</span>
-                    {status !== "expired" && <span className={`badge ${paidStatus}`}>{statusLabel(paidStatus)}</span>}
-                    {membershipIndex < enriched.length - 1 && <RemoveRenewalButton membershipId={membership.id} memberId={id} action={removeMistakenRenewal}/>}
+                    {paidStatus && <span className={`badge ${paidStatus}`}>{statusLabel(paidStatus)}</span>}
                   </span>
+                  <ChevronDown className="membership-record-chevron" size={17} aria-hidden="true"/>
                 </summary>
-                <div className={`membership-record-body ${membership.balance > 0 ? "" : "compact"}`}>
-                  {charge && <div className="charge-breakdown">
-                    <span>Base price<strong>{formatInr(Number(charge.subtotal_paise), currencyCode)}</strong></span>
-                    <span>Discount<strong>- {formatInr(Number(charge.discount_paise), currencyCode)}</strong></span>
-                    <span>GST ({Number(charge.gst_rate_basis_points) / 100}%)<strong>{formatInr(Number(charge.tax_paise), currencyCode)}</strong></span>
-                    <span className="charge-total">Total price<strong>{formatInr(Number(charge.total_paise), currencyCode)}</strong></span>
-                    <span>Collected<strong>{formatInr(membership.paid, currencyCode)}</strong></span>
-                    <span>Balance<strong>{formatInr(membership.balance, currencyCode)}</strong></span>
-                    <form action={updateChargeDueDate} className="inline-date-form">
-                      <input type="hidden" name="member_id" value={id}/>
-                      <input type="hidden" name="charge_id" value={charge.id}/>
-                      <label>Follow-up date <input type="date" name="due_on" defaultValue={charge.due_on} required/><small>Temporary QR access continues through this date. If a balance remains, entry is blocked the following day.</small></label>
-                      <SubmitButton className="button secondary small" pendingLabel="Updating...">Update</SubmitButton>
-                    </form>
+                <div className="membership-record-body">
+                  {charge && <div className="charge-breakdown membership-history-breakdown">
+                    <div>
+                      <h3>Pricing</h3>
+                      <span>Base price<strong>{formatInr(Number(charge.subtotal_paise), currencyCode)}</strong></span>
+                      <span>Discount<strong>− {formatInr(Number(charge.discount_paise), currencyCode)}</strong></span>
+                      <span>GST ({Number(charge.gst_rate_basis_points) / 100}%)<strong>{formatInr(Number(charge.tax_paise), currencyCode)}</strong></span>
+                    </div>
+                    <div>
+                      <h3>Payment</h3>
+                      <span>Total price<strong>{formatInr(Number(charge.total_paise), currencyCode)}</strong></span>
+                      <span>Collected<strong>{formatInr(membership.paid, currencyCode)}</strong></span>
+                      <span>Balance<strong>{formatInr(membership.balance, currencyCode)}</strong></span>
+                    </div>
                   </div>}
-                  {charge && charge.payments.length > 0 && <div className="membership-payment-audit">{charge.payments.map((payment: PaymentRow) => handlerName(payment.handled_by) && <small className="muted" key={payment.id}>{payment.receipt_number} collected by {handlerName(payment.handled_by)}</small>)}</div>}
-                  {charge && membership.balance > 0 && <div className="membership-actions">
-                    <Link className="button small collect-button" href={`/members/${id}/pay?charge=${charge.id}`}><CreditCard size={14}/> Collect {formatInr(membership.balance, currencyCode)}</Link>
+                  {(handler || Boolean(charge?.payments.length) || membership.balance > 0) && <div className="membership-history-payment-details">
+                    {(handler || Boolean(charge?.payments.length)) && <div className="membership-payment-audit">
+                      <h3>{charge?.payments.length ? "Receipts" : "Staff"}</h3>
+                      {handler && <small className="muted">Handled by {handler}</small>}
+                      {Boolean(charge?.payments.length) && <ul className="membership-history-receipts">
+                        {charge?.payments.map((payment: PaymentRow) => {
+                          const collector = handlerName(payment.handled_by);
+                          return <li key={payment.id}>
+                            <ReceiptText size={16} aria-hidden="true"/>
+                            <div>
+                              {canViewReceipts ? <Link href={`/receipts/${payment.id}`} className="qr-receipt-number" target="_blank" rel="noreferrer">{payment.receipt_number}</Link> : <strong>{payment.receipt_number}</strong>}
+                              <small className="muted"><time dateTime={payment.paid_on}>{formatDisplayDate(payment.paid_on)}</time>{collector ? ` · Collected by ${collector}` : ""}</small>
+                            </div>
+                          </li>;
+                        })}
+                      </ul>}
+                    </div>}
+                    {charge && membership.balance > 0 && <div className="membership-history-follow-up">
+                      <form key={charge.due_on} action={updateChargeDueDate} className="inline-date-form">
+                        <input type="hidden" name="member_id" value={id}/>
+                        <input type="hidden" name="charge_id" value={charge.id}/>
+                        <label>Follow-up date <input type="date" name="due_on" defaultValue={charge.due_on} required aria-describedby={`history-follow-up-hint-${charge.id}`}/></label>
+                        <SubmitButton className="button secondary small" pendingLabel="Updating...">Update</SubmitButton>
+                      </form>
+                      <small className="muted" id={`history-follow-up-hint-${charge.id}`}>Temporary QR access continues through this date. If a balance remains, entry is blocked the following day.</small>
+                      <Link className="button small" href={`/members/${id}/pay?charge=${charge.id}`}><CreditCard size={14}/> Collect {formatInr(membership.balance, currencyCode)}</Link>
+                    </div>}
                   </div>}
-                  {canCorrectMembershipHistory && charge && <MembershipCorrectionForm
-                    action={correctMembershipHistory}
-                    memberId={id}
-                    membershipId={membership.id}
-                    currentPlanId={membership.plan_id}
-                    startsOn={membership.starts_on}
-                    expiresOn={membership.expires_on}
-                    subtotalPaise={Number(charge.subtotal_paise)}
-                    discountPaise={Number(charge.discount_paise)}
-                    gstRateBasisPoints={Number(charge.gst_rate_basis_points)}
-                    paidPaise={membership.paid}
-                    today={today}
-                    plans={(correctionPlans ?? []) as MembershipCorrectionPlan[]}
-                    currencyCode={currencyCode}
-                  />}
+                  {canCorrectMembershipHistory && charge && <details className="membership-history-edit">
+                    <summary>Correct membership record<ChevronDown size={14} aria-hidden="true"/></summary>
+                    <MembershipCorrectionForm
+                      action={correctMembershipHistory}
+                      memberId={id}
+                      membershipId={membership.id}
+                      currentPlanId={membership.plan_id}
+                      startsOn={membership.starts_on}
+                      expiresOn={membership.expires_on}
+                      subtotalPaise={Number(charge.subtotal_paise)}
+                      discountPaise={Number(charge.discount_paise)}
+                      gstRateBasisPoints={Number(charge.gst_rate_basis_points)}
+                      paidPaise={membership.paid}
+                      today={today}
+                      plans={(correctionPlans ?? []) as MembershipCorrectionPlan[]}
+                      currencyCode={currencyCode}
+                    />
+                  </details>}
+                  {membership.id !== enriched.at(-1)?.id && <RemoveRenewalButton membershipId={membership.id} memberId={id} action={removeMistakenRenewal}/>}
                 </div>
               </details>;
             })}

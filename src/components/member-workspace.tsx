@@ -11,7 +11,7 @@ export function MemberWorkspace({ profile, renewal, history, initialView = "prof
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const views = ["profile", "renew", "history"] as const;
   const labels: Record<MemberWorkspaceView, string> = { profile: "Member details", renew: "Renew membership", history: "Membership history" };
-  const descriptions: Record<MemberWorkspaceView, string> = { profile: "Contact and photo", renew: "Plan and payment", history: "Past membership periods" };
+  const descriptions: Record<MemberWorkspaceView, string> = { profile: "Contact and photo", renew: "Plan and payment", history: "Membership periods" };
   const icons: Record<MemberWorkspaceView, ReactNode> = { profile: <UserRound size={17}/>, renew: <RefreshCw size={17}/>, history: <History size={17}/> };
 
   return <div className="member-workspace">

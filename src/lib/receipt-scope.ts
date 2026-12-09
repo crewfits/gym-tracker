@@ -38,6 +38,17 @@ export function previousReceiptPayments<T extends { id: string; created_at?: str
   return allPayments.filter(payment => !currentIds.has(payment.id) && (!cutoff || !payment.created_at || payment.created_at < cutoff));
 }
 
+export function groupPaymentsByReceipt<T extends { id: string; operation_id: string | null; created_at: string }>(payments: readonly T[]) {
+  const groups = new Map<string, T[]>();
+  for (const payment of [...payments].sort((left, right) => left.created_at.localeCompare(right.created_at))) {
+    const key = payment.operation_id ?? payment.id;
+    const group = groups.get(key);
+    if (group) group.push(payment);
+    else groups.set(key, [payment]);
+  }
+  return [...groups.values()];
+}
+
 export function customerReceiptSummary(payments: CustomerReceiptPayment[], consolidatedCorrection: boolean) {
   const active = payments
     .map((payment) => ({ payment, amountPaise: netPayment(payment) }))

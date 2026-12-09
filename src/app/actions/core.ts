@@ -340,19 +340,34 @@ export async function recordPayment(formData: FormData) {
   } catch (e) { fail(`/members/${memberId}/pay?charge=${chargeId}`, e); }
 }
 
+async function saveChargeDueDate(formData: FormData, memberId: string) {
+  const input = z.object({ charge_id: z.uuid(), due_on: z.iso.date() }).parse(Object.fromEntries(formData));
+  const { supabase, gym } = await requirePermission("reminders.manage");
+  const { data: charge, error: chargeError } = await supabase.from("charges")
+    .select("id,memberships!inner(member_id,reverted_at)").eq("id", input.charge_id).eq("gym_id", gym.id)
+    .eq("memberships.member_id", memberId).is("memberships.reverted_at", null).maybeSingle();
+  if (chargeError) throw chargeError;
+  if (!charge) throw new Error("Membership charge not found");
+  const { error } = await supabase.from("charges").update({ due_on: input.due_on }).eq("id", input.charge_id).eq("gym_id", gym.id);
+  if (error) throw error;
+  return input.due_on;
+}
+
+export async function updateChargeDueDateInline(formData: FormData) {
+  try {
+    const dueOn = await saveChargeDueDate(formData, String(formData.get("member_id")));
+    revalidatePath("/", "layout");
+    return { ok: true as const, dueOn };
+  } catch (error) {
+    return { ok: false as const, error: actionErrorMessage(error) };
+  }
+}
+
 export async function updateChargeDueDate(formData: FormData) {
   const memberId = String(formData.get("member_id"));
   const returnPath = formData.get("return_path") === "/reminders?filter=payments" ? "/reminders?filter=payments" : `/members/${memberId}`;
   try {
-    const input = z.object({ charge_id: z.uuid(), due_on: z.iso.date() }).parse(Object.fromEntries(formData));
-    const { supabase, gym } = await requirePermission("reminders.manage");
-    const { data: charge, error: chargeError } = await supabase.from("charges")
-      .select("id,memberships!inner(member_id,reverted_at)").eq("id", input.charge_id).eq("gym_id", gym.id)
-      .eq("memberships.member_id", memberId).is("memberships.reverted_at", null).maybeSingle();
-    if (chargeError) throw chargeError;
-    if (!charge) throw new Error("Membership charge not found");
-    const { error } = await supabase.from("charges").update({ due_on: input.due_on }).eq("id", input.charge_id).eq("gym_id", gym.id);
-    if (error) throw error;
+    await saveChargeDueDate(formData, memberId);
     done(returnPath, "Payment follow-up date updated");
   } catch (error) {
     fail(returnPath, error);

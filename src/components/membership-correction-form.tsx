@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
+import { DropdownSelect } from "@/components/dropdown-select";
 import { Feedback } from "@/components/feedback";
 import { SubmitButton } from "@/components/submit-button";
 import { usePaymentSubmit } from "@/components/use-payment-submit";
-import { calculateCharge, calculateExpiry, formatInr } from "@/lib/domain";
-import { type SplitPaymentResult } from "@/lib/split-payments";
+import { calculateCharge, calculateExpiry, formatDisplayDate, formatInr, formatPaymentMethod } from "@/lib/domain";
+import { paymentMethods, type SplitPaymentResult } from "@/lib/split-payments";
 import type { CurrencyCode, DurationUnit } from "@/lib/types";
 
 export type MembershipCorrectionPlan = {
@@ -44,6 +45,25 @@ export function correctionValuesForPlan(plan: MembershipCorrectionPlan, startsOn
   };
 }
 
+function CorrectionCollectionFields({ today, pending }: { today: string; pending: boolean }) {
+  const methodId = useId();
+  const [method, setMethod] = useState<(typeof paymentMethods)[number]>("cash");
+  const [paidOn, setPaidOn] = useState(today);
+
+  return <>
+    <div className="field">
+      <label htmlFor={methodId}>Payment method</label>
+      <input type="hidden" name="method" value={method}/>
+      <DropdownSelect label="Payment method" value={method} options={paymentMethods.map((value) => ({ value, label: formatPaymentMethod(value) }))} onChange={setMethod} triggerProps={{ id: methodId, disabled: pending }}/>
+    </div>
+    <label>Payment date
+      <input type="date" name="paid_on" value={paidOn} onChange={(event) => setPaidOn(event.target.value)} required/>
+      {paidOn && <small><time dateTime={paidOn}>{formatDisplayDate(paidOn)}</time></small>}
+    </label>
+    <label>Reference (optional) <input name="reference" maxLength={200} placeholder="Receipt or payment reference"/></label>
+  </>;
+}
+
 export function MembershipCorrectionForm({
   action,
   memberId,
@@ -59,6 +79,7 @@ export function MembershipCorrectionForm({
   plans,
   currencyCode,
 }: Props) {
+  const planFieldId = useId();
   const initialPlan = plans.find((plan) => plan.id === currentPlanId) ?? plans[0];
   const [planId, setPlanId] = useState(initialPlan?.id ?? "");
   const [startsOn, setStartsOn] = useState(initialStartsOn);
@@ -85,19 +106,6 @@ export function MembershipCorrectionForm({
   const amountError = correctedTotal !== null && amountPaidPaise > correctedTotal ? "Amount paid cannot exceed the plan total." : "";
   const { submit, pending, error } = usePaymentSubmit(action);
 
-  function clampAmountPaid(nextSubtotal: string, nextDiscount: string, nextGstRate: string) {
-    try {
-      const nextTotal = calculateCharge(
-        Math.max(0, Math.round((Number(nextSubtotal) || 0) * 100)),
-        Math.max(0, Math.round((Number(nextDiscount) || 0) * 100)),
-        Math.max(0, Math.round((Number(nextGstRate) || 0) * 100)),
-      ).totalPaise;
-      setAmountPaid((current) => moneyInput(Math.min(Math.max(0, Math.round((Number(current) || 0) * 100)), nextTotal)));
-    } catch {
-      // Keep the owner's input in place until the charge fields are valid again.
-    }
-  }
-
   function selectPlan(nextPlanId: string) {
     setPlanId(nextPlanId);
     const plan = plans.find((item) => item.id === nextPlanId);
@@ -105,7 +113,6 @@ export function MembershipCorrectionForm({
     const next = correctionValuesForPlan(plan, startsOn);
     setSubtotal(next.subtotal);
     setExpiresOn(next.expiresOn);
-    clampAmountPaid(next.subtotal, discount, gstRate);
   }
 
   function changeStartDate(nextStart: string) {
@@ -120,38 +127,60 @@ export function MembershipCorrectionForm({
     <input type="hidden" name="membership_id" value={membershipId}/>
     <div className="membership-correction-head">
       <span className="eyebrow">Owner correction</span>
-      <p className="muted">Choose the intended plan to update its standard price and calculate the membership end date. You can still correct a genuine discount, tax, or custom date before saving.</p>
+      <p className="muted">Review the plan, pricing and payment before saving the correction.</p>
     </div>
-    <div className="membership-correction-grid">
-      <label>Plan
-        <select name="plan_id" value={planId} onChange={(event) => selectPlan(event.target.value)} required>
-          {!planId && <option value="">Choose plan</option>}
-          {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {formatInr(Number(plan.default_fee_paise), currencyCode)}{plan.is_active ? "" : " (archived)"}</option>)}
-        </select>
-      </label>
-      <label>Start date <input type="date" name="starts_on" value={startsOn} onChange={(event) => changeStartDate(event.target.value)} required/></label>
-      <label>End date <input type="date" name="expires_on" value={expiresOn} min={startsOn} onChange={(event) => setExpiresOn(event.target.value)} required/></label>
-      <label>Plan price <input name="subtotal" inputMode="decimal" value={subtotal} onChange={(event) => { setSubtotal(event.target.value); clampAmountPaid(event.target.value, discount, gstRate); }} required/></label>
-      <label>Discount <input name="discount" inputMode="decimal" value={discount} onChange={(event) => { setDiscount(event.target.value); clampAmountPaid(subtotal, event.target.value, gstRate); }} required/></label>
-      <label>GST % <input name="gst_rate" inputMode="decimal" value={gstRate} onChange={(event) => { setGstRate(event.target.value); clampAmountPaid(subtotal, discount, event.target.value); }} required/></label>
-    </div>
+    <fieldset className="enrollment-field-group membership-correction-plan">
+      <legend>Plan and dates</legend>
+      <div className="membership-correction-grid">
+        <div className="field">
+          <label htmlFor={planFieldId}>Membership plan</label>
+          <input type="hidden" name="plan_id" value={planId}/>
+          <DropdownSelect
+            label="Membership plan"
+            value={planId}
+            options={plans.map((plan) => ({
+              value: plan.id,
+              label: `${plan.name} · ${formatInr(Number(plan.default_fee_paise), currencyCode)}${plan.is_active ? "" : " (archived)"}`,
+            }))}
+            onChange={selectPlan}
+            triggerProps={{ id: planFieldId, "aria-describedby": `${planFieldId}-hint`, disabled: pending || !plans.length }}
+          />
+          <small id={`${planFieldId}-hint`}>Changing the plan updates its standard price and end date.</small>
+        </div>
+        <label>Start date
+          <input type="date" name="starts_on" value={startsOn} onChange={(event) => changeStartDate(event.target.value)} required/>
+          {startsOn && <small><time dateTime={startsOn}>{formatDisplayDate(startsOn)}</time></small>}
+        </label>
+        <label>Plan end date
+          <input type="date" name="expires_on" value={expiresOn} min={startsOn} onChange={(event) => setExpiresOn(event.target.value)} required/>
+          {expiresOn && <small><time dateTime={expiresOn}>{formatDisplayDate(expiresOn)}</time></small>}
+        </label>
+      </div>
+    </fieldset>
+    <fieldset className="enrollment-field-group">
+      <legend>Pricing</legend>
+      <div className="membership-correction-grid">
+        <label>Plan price ({currencyCode}) <input name="subtotal" inputMode="decimal" value={subtotal} onChange={(event) => setSubtotal(event.target.value)} required/></label>
+        <label>Discount ({currencyCode}) <input name="discount" inputMode="decimal" value={discount} onChange={(event) => setDiscount(event.target.value)} required/></label>
+        <label>GST % <input name="gst_rate" inputMode="decimal" value={gstRate} onChange={(event) => setGstRate(event.target.value)} required/></label>
+      </div>
+    </fieldset>
     <fieldset className="membership-correction-payment">
       <legend>Payment</legend>
-      <p className="muted">Enter the total amount paid for this membership after the correction. Any unpaid amount will remain outstanding.</p>
+      <p className="muted">Amount paid starts with the recorded payment total. Edit it only if you also need to correct the payment.</p>
       <div className="membership-correction-payment-grid">
         <label>Amount paid ({currencyCode}) <input name="amount_paid" inputMode="decimal" value={amountPaid} onChange={(event) => setAmountPaid(event.target.value)} required/>{amountError && <small className="field-error">{amountError}</small>}</label>
-        {newCollectionPaise > 0 && <>
-          <label>Method <select name="method" defaultValue="cash" required><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option></select></label>
-          <label>Payment date <input type="date" name="paid_on" defaultValue={today} required/></label>
-          <label>Reference (optional) <input name="reference" maxLength={200}/></label>
-        </>}
+        {newCollectionPaise > 0 && <CorrectionCollectionFields today={today} pending={pending}/>}
       </div>
-      <p className={outstandingPaise > 0 ? "membership-correction-outstanding is-due" : "membership-correction-outstanding is-settled"}><span>{outstandingPaise > 0 ? "Outstanding after correction" : "Payment status"}</span><strong>{outstandingPaise > 0 ? formatInr(outstandingPaise, currencyCode) : "Fully paid"}</strong></p>
+      {correctedTotal !== null && !amountError && <p className={outstandingPaise > 0 ? "membership-correction-outstanding is-due" : "membership-correction-outstanding is-settled"}><span>{outstandingPaise > 0 ? "Outstanding after correction" : "Payment status"}</span><strong>{outstandingPaise > 0 ? formatInr(outstandingPaise, currencyCode) : "Fully paid"}</strong></p>}
     </fieldset>
     <label className="membership-correction-reason">Correction reason
       <textarea name="reason" rows={2} maxLength={240} placeholder="Example: Wrong plan selected during activation" required/>
     </label>
     <Feedback error={error}/>
-    <SubmitButton className="button secondary small" disabled={pending || !planId || correctedTotal === null || !startsOn || !expiresOn || expiresOn < startsOn || Boolean(amountError)}>{pending ? "Correcting..." : "Save correction"}</SubmitButton>
+    <div className="membership-correction-footer">
+      {correctedTotal !== null && <p><span className="muted">Corrected total</span><strong>{formatInr(correctedTotal, currencyCode)}</strong></p>}
+      <SubmitButton className="button small" disabled={pending || !planId || correctedTotal === null || !startsOn || !expiresOn || expiresOn < startsOn || Boolean(amountError)}>{pending ? "Correcting..." : "Save correction"}</SubmitButton>
+    </div>
   </form>;
 }
