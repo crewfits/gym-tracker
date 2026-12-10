@@ -21,7 +21,7 @@ type EmailEventRow = { id: string; kind: string; status: string; to_email: strin
 
 export default async function RemindersPage({ searchParams }: { searchParams: Promise<{ filter?: string; timing?: string; page?: string; error?: string; success?: string; sort?: string; order?: string; confirm_email_member?: string; confirm_email_membership?: string; confirm_email_kind?: string; confirm_email_sent_at?: string; confirm_email_to?: string }> }) {
   const params = await searchParams;
-  const { supabase, gym } = await requirePermission("reminders.manage");
+  const { supabase, gym, user } = await requirePermission("reminders.manage");
   const selectedFilter = typeof params.filter === "string" && filters.has(params.filter) ? params.filter : "payments";
   const requestedPage = Number(params.page ?? "1");
   const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
@@ -89,7 +89,7 @@ export default async function RemindersPage({ searchParams }: { searchParams: Pr
   return <>
     <div className="page-head reminder-page-head">
       <div><p className="eyebrow">Member follow-up</p><h1>Reminders</h1><p className="muted">Email reminders for memberships ending soon or already expired.</p></div>
-      <div className="reminder-actions"><NotificationBell events={(emailEvents ?? []).map((event) => ({ ...event, display_time: formatDisplayDateTime(event.created_at, gym.timezone) }))}/><form action={sendDueEmailReminders}><SubmitButton className="button small" pendingLabel="Sending reminders…"><Send size={15}/> Send due email reminders</SubmitButton></form><RefreshButton/></div>
+      <div className="reminder-actions"><NotificationBell scope={`${gym.id}:${user.id}`} events={(emailEvents ?? []).map((event) => ({ ...event, display_time: formatDisplayDateTime(event.created_at, gym.timezone) }))}/><form action={sendDueEmailReminders}><SubmitButton className="button small" pendingLabel="Sending reminders…"><Send size={15}/> Send due email reminders</SubmitButton></form><RefreshButton/></div>
     </div>
     <Feedback success={params.success} error={params.error}/>
     {confirmReminder && <section className="alert warning reminder-resend-confirm">

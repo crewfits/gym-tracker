@@ -399,12 +399,17 @@ export async function updateSettings(formData: FormData) {
 
 export async function emailReceipt(formData: FormData) {
   const paymentId = String(formData.get("payment_id"));
+  const returnMember = z.uuid().safeParse(formData.get("return_member_id"));
+  const returnPage = z.coerce.number().int().min(1).max(100000).safeParse(formData.get("return_receipt_page"));
+  const returnPath = returnMember.success
+    ? `/members/${returnMember.data}/qr${returnPage.success && returnPage.data > 1 ? `?receipts=${returnPage.data}` : ""}#receipts`
+    : `/receipts/${paymentId}`;
   try {
     const { supabase, gym, user } = await requirePermission("payments.manage");
     const { sendReceiptEmail } = await import("@/lib/member-email");
     await sendReceiptEmail(supabase, gym, paymentId, { createdBy: user.id });
-    done(`/receipts/${paymentId}`, "Receipt emailed to the member");
-  } catch (e) { fail(`/receipts/${paymentId}`, e); }
+    done(returnPath, "Receipt emailed to the member");
+  } catch (e) { fail(returnPath, e); }
 }
 
 export async function emailQrPass(formData: FormData) {

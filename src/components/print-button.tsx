@@ -7,27 +7,26 @@ export function PrintButton() {
   return <button className="button no-print" onClick={() => window.print()}><Printer size={16}/> Print / save PDF</button>;
 }
 
-export function ShareReceiptButton({ receiptNumber, url }: { receiptNumber: string; url: string }) {
+export function ShareReceiptButton({ receiptNumber, url, iconOnly = false }: { receiptNumber: string; url: string; iconOnly?: boolean }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function share() {
     setError(null);
-    const data = { title: `Receipt ${receiptNumber}`, text: `Payment receipt ${receiptNumber}`, url };
     try {
       if (navigator.share) {
-        await navigator.share(data);
+        await navigator.share({ url });
         return;
       }
       await navigator.clipboard.writeText(url);
       setCopied(true);
     } catch {
-      setError("Could not share the receipt link. Please copy it from the address bar.");
+      setError("Could not share the receipt link. Please try again.");
     }
   }
 
   return <>
-    <button className="button secondary no-print" onClick={share}><Share2 size={16}/> Share receipt</button>
+    <button type="button" className={`button secondary no-print${iconOnly ? " small" : ""}`} onClick={share} title={iconOnly ? "Share receipt" : undefined} aria-label={iconOnly ? `Share receipt ${receiptNumber}` : undefined}><Share2 size={16} aria-hidden="true"/>{!iconOnly && "Share receipt"}</button>
     {error && <small className="form-error no-print" role="alert">{error}</small>}
     {copied && <div className="qr-share-modal-backdrop no-print" role="presentation">
       <div className="qr-share-modal" role="dialog" aria-modal="true" aria-labelledby="receipt-share-modal-title">

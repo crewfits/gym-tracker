@@ -102,7 +102,7 @@ export function QrShareActions({ emailAction, filename, gymName, memberCode, mem
     <div className="qr-secondary-actions">
       {emailAction}
       <button className="button secondary small qr-download-subtle" type="button" onClick={downloadPassImage} disabled={pending}>
-        <Download size={15}/> {pending ? "Preparing…" : "Download QR image"}
+        <Download size={15} aria-hidden="true"/> {pending ? "Preparing…" : "Download QR"}
       </button>
     </div>
     {error && <small className="form-error" role="alert">{error}</small>}

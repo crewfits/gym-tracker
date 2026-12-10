@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { Pencil } from "lucide-react";
+import { Info, Pencil } from "lucide-react";
 import { createPlan, togglePlan } from "@/app/actions/core";
 import { Feedback } from "@/components/feedback";
+import { PlanDurationUnitField } from "@/components/plan-duration-unit-field";
 import { SortableTableHeader, type SortOrder } from "@/components/sortable-table-header";
 import { SubmitButton } from "@/components/submit-button";
 import { requirePermission } from "@/lib/auth";
@@ -45,22 +46,22 @@ export default async function Plans({ searchParams }: PageProps<"/plans">) {
       <div>
         <p className="eyebrow">Catalogue</p>
         <h1>Membership plans</h1>
-        <p className="muted">{activeCount} active plans · changes apply only to future enrollments and renewals.</p>
+        <p className="plans-scope-note"><Info size={14} aria-hidden="true"/> Plan changes apply only to future enrollments and renewals.</p>
       </div>
     </div>
     <Feedback success={success} error={error}/>
     <div className="plans-layout">
       <section className="card plans-table-card">
         <div className="plans-table-head">
-          <div><h2>Plan catalogue</h2><p className="muted">Edit prices and durations without changing old receipts.</p></div>
-          <span>{sortedPlans.length} plans</span>
+          <h2>Plan catalogue</h2>
+          <span>{activeCount} active · {sortedPlans.length - activeCount} archived</span>
         </div>
         <div className="table-wrap">
           <table className="table">
             <thead><tr><SortableTableHeader label="Plan" href={hrefForSort("name", "asc")} active={sort === "name"} order={order}/><SortableTableHeader label="Duration" href={hrefForSort("duration", "asc")} active={sort === "duration"} order={order}/><SortableTableHeader label="Fee" href={hrefForSort("fee", "desc")} active={sort === "fee"} order={order}/><SortableTableHeader label="Status" href={hrefForSort("status", "desc")} active={sort === "status"} order={order}/><th>Actions</th></tr></thead>
             <tbody>{sortedPlans.map((plan) => <tr key={plan.id}>
               <td><strong>{plan.name}</strong></td>
-              <td>{plan.duration_value} {plan.duration_unit}</td>
+              <td>{plan.duration_value} {plan.duration_value === 1 ? plan.duration_unit.slice(0, -1) : plan.duration_unit}</td>
               <td><strong>{formatInr(Number(plan.default_fee_paise), currencyCode)}</strong></td>
               <td><span className={`badge ${plan.is_active ? "active" : ""}`}>{plan.is_active ? "Active" : "Archived"}</span></td>
               <td><div className="inline-actions">
@@ -68,7 +69,7 @@ export default async function Plans({ searchParams }: PageProps<"/plans">) {
                 <form action={togglePlan}>
                   <input type="hidden" name="id" value={plan.id}/>
                   <input type="hidden" name="active" value={String(!plan.is_active)}/>
-                  <SubmitButton className="button secondary small" pendingLabel={plan.is_active ? "Archiving..." : "Activating..."}>{plan.is_active ? "Archive" : "Activate"}</SubmitButton>
+                  <SubmitButton className={`button small ${plan.is_active ? "danger" : "secondary plan-reactivate"}`} pendingLabel={plan.is_active ? "Archiving…" : "Reactivating…"}>{plan.is_active ? "Archive" : "Reactivate"}</SubmitButton>
                 </form>
               </div></td>
             </tr>)}</tbody>
@@ -77,17 +78,23 @@ export default async function Plans({ searchParams }: PageProps<"/plans">) {
         {!plans?.length && <div className="empty">Create your first membership plan.</div>}
       </section>
 
-      <form action={createPlan} className="card form plans-create-card">
+      <form action={createPlan} className="card form enrollment-panel plans-create-card">
         <div>
           <h2>Add plan</h2>
           <p className="muted">Create a reusable plan for new members and renewals.</p>
         </div>
-        <div className="field"><label>Name</label><input name="name" required placeholder="Monthly"/></div>
+        <div className="field"><label htmlFor="new-plan-name">Name</label><input id="new-plan-name" name="name" required placeholder="Monthly"/></div>
         <div className="form-grid">
-          <div className="field"><label>Duration</label><input type="number" name="duration_value" min="1" defaultValue="1" required/></div>
-          <div className="field"><label>Unit</label><select name="duration_unit"><option value="months">Months</option><option value="days">Days</option></select></div>
+          <div className="field"><label htmlFor="new-plan-duration">Duration</label><input id="new-plan-duration" type="number" name="duration_value" min="1" defaultValue="1" required/></div>
+          <PlanDurationUnitField/>
         </div>
-        <div className="field"><label>Standard fee ({currencyCode})</label><input type="number" name="fee" min="0" step="0.01" required/></div>
+        <div className="field">
+          <label htmlFor="new-plan-fee">Standard fee ({currencyCode})</label>
+          <div className="enrollment-price-input">
+            <span aria-hidden="true">{currencyCode === "INR" ? "₹" : currencyCode}</span>
+            <input id="new-plan-fee" type="number" name="fee" min="0" step="0.01" required/>
+          </div>
+        </div>
         <SubmitButton className="button" pendingLabel="Creating plan...">Create plan</SubmitButton>
       </form>
     </div>

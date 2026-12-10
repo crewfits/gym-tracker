@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
 import { Camera, CheckCircle2, Download, RefreshCw, ShieldX, SwitchCamera, X } from "lucide-react";
 import type { IScannerControls } from "@zxing/browser";
 import { correctScannerAttendance, scanAndRecordAttendance, type ScannerAttendanceResult } from "@/app/actions/attendance";
@@ -87,6 +87,7 @@ export function CameraScanner() {
   const closeSecondsRef = useRef(30);
   const [result, setResult] = useState<ScannerAttendanceResult | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [previewRatio, setPreviewRatio] = useState(16 / 9);
   const [isStarting, setIsStarting] = useState(true);
   const [restartKey, setRestartKey] = useState(0);
   const [installPrompt, setInstallPrompt] = useState<PwaInstallPromptEvent | null>(null);
@@ -293,14 +294,33 @@ export function CameraScanner() {
     </div>;
   }
 
-  return <div className="camera-scanner">
-    <div className="camera-scanner-head"><div><p className="eyebrow">Webcam attendance</p><h1>Show QR to camera</h1><p className="camera-subtitle">Members can hold their QR pass anywhere clearly visible in this camera view. Attendance records automatically with a loud sound for every result.</p></div><div className="camera-head-actions">{!isInstalled && <button className="button secondary small" onClick={() => void installApp()}><Download size={16}/> Install app</button>}<span className="camera-live"><i/> Live</span></div></div>
+  return <div className="camera-scanner" style={{ "--camera-preview-ratio": previewRatio } as CSSProperties}>
+    <header className="camera-scanner-head">
+      <div><h1>Show your QR pass</h1><p className="camera-subtitle">Hold your QR pass in view to record attendance.</p></div>
+      <div className="camera-head-actions">
+        {!isInstalled && <button className="button secondary small" onClick={() => void installApp()}><Download size={16} aria-hidden="true"/> Install app</button>}
+        <span className="camera-live" data-state={cameraError ? "error" : isStarting || isPending ? "busy" : "ready"} role="status">
+          <i aria-hidden="true"/> {cameraError ? "Camera unavailable" : isStarting ? "Opening camera" : isPending ? "Recording" : "Ready to scan"}
+        </span>
+      </div>
+    </header>
     {installMessage && <p className="camera-install-message" role="status">{installMessage}</p>}
     <div className="camera-viewfinder">
-      <video ref={videoRef} playsInline muted autoPlay/>
-      <div className="camera-scan-area"><span/><strong>Scanning full camera view</strong></div>
+      <video ref={videoRef} playsInline muted autoPlay onLoadedMetadata={({ currentTarget }) => {
+        if (currentTarget.videoWidth > 0 && currentTarget.videoHeight > 0) {
+          setPreviewRatio(currentTarget.videoWidth / currentTarget.videoHeight);
+        }
+      }}/>
+      {!cameraError && !isStarting && !isPending && <div className="camera-scan-area" aria-hidden="true"/>}
       {(isStarting || isPending) && <div className="camera-overlay"><RefreshCw className="spin"/><strong>{isPending ? "Recording attendance…" : "Opening camera…"}</strong></div>}
-      {cameraError && <div className="camera-overlay error"><Camera/><strong>{cameraError}</strong><button className="button" onClick={() => void startCamera()}>Try again</button></div>}
+      {cameraError && <div className="camera-overlay error">
+        <div className="camera-error-panel">
+          <Camera aria-hidden="true"/>
+          <strong>Camera unavailable</strong>
+          <p>{cameraError}</p>
+          <button className="button" onClick={() => void startCamera()}>Try again</button>
+        </div>
+      </div>}
     </div>
     <div className="camera-controls">
       <label><span>Beep volume <strong>{beepStrength === 0 ? "Muted" : `${beepStrength}/10`}</strong></span><input type="range" min="0" max="10" step="1" value={beepStrength} onChange={(event) => updateBeepStrength(event.target.value)}/></label>
