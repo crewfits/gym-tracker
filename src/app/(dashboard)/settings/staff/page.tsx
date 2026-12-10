@@ -1,7 +1,7 @@
-import Link from "next/link";
-import { ShieldCheck, ToggleLeft, UserPlus } from "lucide-react";
+import { Pencil, ShieldCheck, ToggleLeft, UserPlus } from "lucide-react";
 import { createStaffUser, updateFeatureFlag, updateStaffUser } from "@/app/actions/staff";
 import { Feedback } from "@/components/feedback";
+import { SettingsSelectField } from "@/components/settings-select-field";
 import { SubmitButton } from "@/components/submit-button";
 import { requirePermission } from "@/lib/auth";
 import { canAccess } from "@/lib/permissions";
@@ -9,6 +9,16 @@ import { roleLabel } from "@/lib/staff-handlers";
 
 type StaffRow = { id: string; role: "owner" | "receptionist" | "trainer" | "admin"; status: "active" | "disabled"; display_name: string; phone: string | null; created_at: string };
 type FlagRow = { key: string; enabled: boolean; admin_enabled: boolean; config_json: Record<string, unknown> };
+
+const staffRoles = [
+  { value: "trainer", label: "Trainer" },
+  { value: "receptionist", label: "Receptionist" },
+  { value: "admin", label: "Admin" },
+];
+const staffStatuses = [
+  { value: "active", label: "Active" },
+  { value: "disabled", label: "Disabled" },
+];
 
 const featureLabels: Record<string, string> = {
   staff_roles: "Staff roles",
@@ -24,6 +34,7 @@ export default async function StaffSettingsPage({ searchParams }: PageProps<"/se
   const [params, { supabase, gym, viewer }] = await Promise.all([searchParams, requirePermission("staff.manage")]);
   const showFeatureFlags = canAccess(viewer, "feature_flags.manage");
   const showInternalAdmins = showFeatureFlags;
+  const roleOptions = showInternalAdmins ? staffRoles : staffRoles.filter(({ value }) => value !== "admin");
   const staffQuery = supabase.from("gym_users").select("id,role,status,display_name,phone,created_at").eq("gym_id", gym.id).order("role").order("display_name");
   const [{ data: staff }, { data: flags }] = await Promise.all([
     showInternalAdmins ? staffQuery : staffQuery.neq("role", "admin"),
@@ -35,25 +46,66 @@ export default async function StaffSettingsPage({ searchParams }: PageProps<"/se
   return <>
     <div className="page-head">
       <div><p className="eyebrow">Access control</p><h1>{showFeatureFlags ? "Staff and feature flags" : "Staff access"}</h1><p className="muted">{showFeatureFlags ? "Create staff logins, disable access, and preview feature-gated UI before enabling it for the gym." : "Create staff logins and disable staff access for this gym."}</p></div>
-      <Link className="button secondary" href="/settings">Back to settings</Link>
     </div>
     <Feedback success={success} error={error} warning={success?.includes("password setup email") ? "The staff member must use the link in the email to choose a password before signing in. The link expires according to the Supabase Auth email-link settings." : undefined}/>
 
-    <div className="staff-settings-grid">
-      <section className="card form settings-card">
-        <div className="settings-section-head"><span><UserPlus size={18}/></span><div><h2>Create staff login</h2><p className="muted">A password setup email is sent immediately. Owner-facing roles are receptionist and trainer; Admin is for internal FitKiro access.</p></div></div>
+    <div className="settings-top-grid staff-settings-grid">
+      <section className="card settings-card" aria-labelledby="staff-roster-heading">
+        <div className="settings-section-head">
+          <span><ShieldCheck size={18} aria-hidden="true"/></span>
+          <div><h2 id="staff-roster-heading">Staff directory</h2><p className="muted">Manage staff details and sign-in access.</p></div>
+        </div>
+        <ul className="staff-roster">
+          {((staff ?? []) as StaffRow[]).map((person) => {
+            const isOwner = person.role === "owner";
+            const summary = <>
+              <strong>{person.display_name || "Owner"}</strong>
+              <span className={`badge ${isOwner ? "active" : person.role === "admin" ? "upcoming" : ""}`}>{roleLabel(person.role)}</span>
+              <span className={`badge ${person.status === "active" ? "paid" : "expired"}`}>{person.status === "active" ? "Active" : "Disabled"}</span>
+              {person.phone && <span className="muted">{person.phone}</span>}
+            </>;
+
+            return <li className="staff-roster-entry" key={person.id}>
+              {isOwner ? <div className="staff-roster-summary">{summary}<span className="muted">Protected</span></div> :
+                <details>
+                  <summary className="staff-roster-summary">
+                    {summary}
+                    <span className="staff-edit-label"><Pencil size={14} aria-hidden="true"/> Edit</span>
+                  </summary>
+                  <form action={updateStaffUser} className="staff-row-form" aria-label={`Edit ${person.display_name}`}>
+                    <input type="hidden" name="id" value={person.id}/>
+                    <div className="field">
+                      <label htmlFor={`staff-name-${person.id}`}>Name</label>
+                      <input id={`staff-name-${person.id}`} name="display_name" defaultValue={person.display_name} required/>
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`staff-phone-${person.id}`}>Phone</label>
+                      <input id={`staff-phone-${person.id}`} type="tel" name="phone" defaultValue={person.phone ?? ""} placeholder="Optional"/>
+                    </div>
+                    <SettingsSelectField key={person.role} label="Role" name="role" defaultValue={person.role} options={roleOptions}/>
+                    <SettingsSelectField key={person.status} label="Status" name="status" defaultValue={person.status} options={staffStatuses}/>
+                    <SubmitButton className="button secondary" pendingLabel="Saving…">Save</SubmitButton>
+                  </form>
+                </details>}
+            </li>;
+          })}
+        </ul>
+      </section>
+      <section className="card form settings-card" aria-labelledby="staff-create-heading">
+        <div className="settings-section-head"><span><UserPlus size={18} aria-hidden="true"/></span><div><h2 id="staff-create-heading">Create staff login</h2><p className="muted">The staff member receives an email to set their password.</p></div></div>
         <form action={createStaffUser} className="staff-create-form">
           <div className="form-grid">
-            <div className="field"><label>Email</label><input type="email" name="email" required placeholder="staff@example.com"/></div>
-            <div className="field"><label>Name</label><input name="display_name" required placeholder="Staff name"/></div>
-            <div className="field"><label>Phone</label><input name="phone" placeholder="Optional"/></div>
-            <div className="field"><label>Role</label><select name="role" defaultValue="trainer"><option value="trainer">Trainer</option><option value="receptionist">Receptionist</option>{showInternalAdmins && <option value="admin">Admin</option>}</select></div>
+            <div className="field"><label htmlFor="staff-create-email">Email</label><input id="staff-create-email" type="email" name="email" required placeholder="staff@example.com"/></div>
+            <div className="field"><label htmlFor="staff-create-display_name">Name</label><input id="staff-create-display_name" name="display_name" required placeholder="Staff name"/></div>
+            <div className="field"><label htmlFor="staff-create-phone">Phone</label><input id="staff-create-phone" type="tel" name="phone" placeholder="Optional"/></div>
+            <SettingsSelectField label="Role" name="role" defaultValue="trainer" options={roleOptions}/>
           </div>
           <SubmitButton className="button" pendingLabel="Creating staff...">Create staff login</SubmitButton>
         </form>
       </section>
+    </div>
 
-      {showFeatureFlags && <section className="card form settings-card">
+    {showFeatureFlags && <section className="card form settings-card staff-feature-card">
         <div className="settings-section-head"><span><ToggleLeft size={18}/></span><div><h2>Feature flags</h2><p className="muted">Gym enabled controls live access. Admin preview lets internal admins test a feature before rollout.</p></div></div>
         <div className="feature-flag-list table-wrap">
           <div className="feature-flag-table-head"><span>Feature</span><span>Gym enabled</span><span>Admin preview</span><span>Action</span></div>
@@ -65,31 +117,7 @@ export default async function StaffSettingsPage({ searchParams }: PageProps<"/se
             <SubmitButton className="button secondary small" pendingLabel="Saving...">Save</SubmitButton>
           </form>)}
         </div>
-      </section>}
-    </div>
-
-    <section className="card settings-card staff-list-card">
-      <div className="settings-section-head"><span><ShieldCheck size={18}/></span><div><h2>Staff access</h2><p className="muted">Owner rows are protected. Active staff can be selected as the handling staff member for membership and payment operations.</p></div></div>
-      <div className="table-wrap">
-        <table className="table">
-          <thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Phone</th><th>Actions</th></tr></thead>
-          <tbody>{((staff ?? []) as StaffRow[]).map((person) => <tr key={person.id}>
-            <td><strong>{person.display_name || "Owner"}</strong></td>
-            <td><span className={`badge ${person.role === "owner" ? "active" : person.role === "admin" ? "upcoming" : ""}`}>{roleLabel(person.role)}</span></td>
-            <td><span className={`badge ${person.status === "active" ? "paid" : "expired"}`}>{person.status}</span></td>
-            <td>{person.phone || "-"}</td>
-            <td>{person.role === "owner" ? <span className="muted">Protected</span> : <form action={updateStaffUser} className="staff-row-form">
-              <input type="hidden" name="id" value={person.id}/>
-              <input name="display_name" defaultValue={person.display_name} aria-label="Display name" required/>
-              <input name="phone" defaultValue={person.phone ?? ""} aria-label="Phone"/>
-              <select name="role" defaultValue={person.role} aria-label="Role"><option value="trainer">Trainer</option><option value="receptionist">Receptionist</option>{showInternalAdmins && <option value="admin">Admin</option>}</select>
-              <select name="status" defaultValue={person.status} aria-label="Status"><option value="active">Active</option><option value="disabled">Disabled</option></select>
-              <SubmitButton className="button secondary small" pendingLabel="Saving...">Save</SubmitButton>
-            </form>}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>
-    </section>
+    </section>}
   </>;
 }
 

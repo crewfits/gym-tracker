@@ -90,7 +90,7 @@ export default async function MemberQrPage({ params, searchParams }: { params: P
           <details className="qr-settings">
             <summary><Settings2 size={15} aria-hidden="true"/> Manage pass <ChevronDown size={15} aria-hidden="true"/></summary>
             <div className="qr-danger-actions">
-              <ConfirmActionForm action={issueMemberQr} memberId={id} message="Regenerate this QR? Every previously shared or printed copy will stop working immediately." className="button danger small" disabled={member.is_archived} label="Regenerate QR" pendingLabel="Regenerating…"/>
+              <ConfirmActionForm action={issueMemberQr} memberId={id} message="All existing copies of this QR pass will stop working immediately." className="button danger small" disabled={member.is_archived} label="Regenerate QR" pendingLabel="Regenerating…"/>
               <form action={disableMemberQr}><input type="hidden" name="member_id" value={id}/><SubmitButton className="button secondary small" pendingLabel="Disabling…">Disable QR</SubmitButton></form>
             </div>
           </details>

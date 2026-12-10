@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { CalendarClock, CreditCard } from "lucide-react";
-import { updateChargeDueDate } from "@/app/actions/core";
-import { SubmitButton } from "@/components/submit-button";
+import { CreditCard } from "lucide-react";
+import { PaymentFollowUpReschedule } from "@/components/payment-follow-up-reschedule";
 import { SortableTableHeader } from "@/components/sortable-table-header";
 import { requireGym } from "@/lib/auth";
 import { businessDate, calculatePaymentFollowUpDate, formatDisplayDate, formatInr, normalizeCurrencyCode } from "@/lib/domain";
@@ -51,14 +50,7 @@ export async function PaymentFollowUps({ page, upcoming, descending }: { page: n
           <td><strong>{formatDisplayDate(item.due_on)}</strong><br/><span className={`badge ${item.due_on < today ? "expired" : "expiring"}`}>{item.due_on < today ? "Overdue" : item.due_on === today ? "Due today" : "Upcoming"}</span></td>
           <td><div className="payment-follow-up-actions">
             <Link className="button secondary small" href={`/members/${membership.member_id}/pay?charge=${item.id}`}><CreditCard size={14}/> Collect payment</Link>
-            <details className="follow-up-reschedule"><summary><CalendarClock size={14}/> Reschedule</summary>
-              <form action={updateChargeDueDate}>
-                <input type="hidden" name="member_id" value={membership.member_id}/><input type="hidden" name="charge_id" value={item.id}/>
-                <input type="hidden" name="return_path" value="/reminders?filter=payments"/>
-                <label htmlFor={`follow-up-${item.id}`}>Next follow-up</label><input id={`follow-up-${item.id}`} type="date" name="due_on" min={today} defaultValue={item.due_on < today ? today : item.due_on} required/>
-                <SubmitButton className="button secondary small" pendingLabel="Updating...">Save date</SubmitButton>
-              </form>
-            </details>
+            <PaymentFollowUpReschedule memberId={membership.member_id} memberName={member.name} chargeId={item.id} dueOn={item.due_on} today={today}/>
           </div></td>
         </tr>;
       })}</tbody>
