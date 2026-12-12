@@ -1,3 +1,4 @@
+import { TopbarActions, TopbarInfo } from "@/components/topbar-actions";
 import Link from "next/link";
 import { activateWithPayments } from "@/app/actions/split-payments";
 import { NewMemberForm } from "@/components/new-member-form";
@@ -14,5 +15,10 @@ export default async function NewMember({ searchParams }: PageProps<"/members/ne
   ]);
   const today = businessDate(gym.timezone);
   const error = typeof params.error === "string" ? params.error : undefined;
-  return <><div className="page-head"><div><p className="eyebrow">New member</p><h1>Add and enroll member</h1><p className="muted">Create their profile, activate a membership plan, and record the first payment.</p></div><Link className="button danger enrollment-cancel" href="/members">Cancel</Link></div><NewMemberForm plans={(data ?? []) as Plan[]} handlers={handlerData.handlers} defaultHandlerId={handlerData.defaultHandlerId} today={today} currencyCode={normalizeCurrencyCode(gym.currency_code)} error={error} action={activateWithPayments}/></>;
+  return <>
+    <h1 className="sr-only">Add and enroll member</h1>
+    <TopbarInfo><span className="topbar-context">Set up a profile, membership and first payment</span></TopbarInfo>
+    <TopbarActions><Link className="button danger small enrollment-cancel" href="/members">Cancel</Link></TopbarActions>
+    <NewMemberForm plans={(data ?? []) as Plan[]} handlers={handlerData.handlers} defaultHandlerId={handlerData.defaultHandlerId} today={today} currencyCode={normalizeCurrencyCode(gym.currency_code)} error={error} action={activateWithPayments}/>
+  </>;
 }

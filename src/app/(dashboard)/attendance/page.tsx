@@ -1,3 +1,4 @@
+import { TopbarActions, TopbarInfo } from "@/components/topbar-actions";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { AlertTriangle, ArrowDownToLine, LogIn, LogOut, RefreshCw, UserRoundCheck } from "lucide-react";
@@ -57,7 +58,9 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const refreshHref = `/attendance?${currentQuery.toString()}`.replace(/\?$/, "");
 
   return <>
-    <div className="page-head"><div><p className="eyebrow">Access ledger · {formatDisplayDate(today)}</p><h1>Attendance</h1><p className="muted">Today&apos;s check-ins, check-outs and searchable history.</p></div><div className="page-actions"><a className="button secondary" href={refreshHref}><RefreshCw size={16}/> Refresh</a>{canAccess(viewer, "exports.attendance", "csv_exports") && <a className="button secondary" href={`/api/exports/attendance?${queryFor().toString()}`}><ArrowDownToLine size={16}/> Export this view</a>}</div></div>
+    <h1 className="sr-only">Attendance</h1>
+    <TopbarInfo><span className="badge active">Today · {formatDisplayDate(today)}</span></TopbarInfo>
+    <TopbarActions><a className="button secondary small" href={refreshHref}><RefreshCw size={16}/> Refresh</a>{canAccess(viewer, "exports.attendance", "csv_exports") && <a className="button secondary small" href={`/api/exports/attendance?${queryFor().toString()}`}><ArrowDownToLine size={16}/> Export this view</a>}</TopbarActions>
     <Feedback success={params.success} error={params.error}/>
     <section className="attendance-command-card"><Metric href="/attendance?view=inside" icon={<UserRoundCheck/>} label="Currently inside" value={countOf(inside.data)} primary/><Metric href="/attendance" icon={<LogIn/>} label="Check-ins today" value={countOf(entries.data)}/><Metric href="/attendance?direction=exit" icon={<LogOut/>} label="Check-outs today" value={countOf(exits.data)}/>{countOf(missed.data) > 0 && <Metric href="/attendance?view=missed" icon={<AlertTriangle/>} label="Missing yesterday's check-out" value={countOf(missed.data)} attention/>}</section>
     <AttendanceSearchFilters filters={filters} total={total} today={today}/>

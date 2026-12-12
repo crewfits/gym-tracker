@@ -1,3 +1,4 @@
+import { TopbarActions } from "@/components/topbar-actions";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -108,6 +109,7 @@ export default async function MemberDetail({ params, searchParams }: PageProps<"
       </form>
     </div>}
 
+    <TopbarActions>{!member.is_archived && <Link className="button small member-manage-qr" href={`/members/${id}/qr`}><Share2 size={16}/> QR pass & receipts</Link>}</TopbarActions>
     <div className="member-manage-page">
       <section className="member-overview" aria-label="Member overview">
         <div className="member-overview-layout">
@@ -129,7 +131,6 @@ export default async function MemberDetail({ params, searchParams }: PageProps<"
                 </p>}
               </div>
             </div>
-            {!member.is_archived && <Link className="button small member-manage-qr" href={`/members/${id}/qr`}><Share2 size={16}/> QR pass & receipts</Link>}
           </header>
           <div className="member-summary-strip">
             <div className="member-summary-group">
@@ -338,7 +339,7 @@ export default async function MemberDetail({ params, searchParams }: PageProps<"
           </div>
           {rejectedFields.some(field => field === "notes" || field === "is_archived") && <p className="field-error">Review the member details and try saving again.</p>}
           <div className="member-profile-footer">
-            <div className="member-preferences">
+            <div id="member-archive" className="member-preferences">
               <label><input type="checkbox" name="is_archived" defaultChecked={member.is_archived}/> Archive member</label>
             </div>
             <SubmitButton className="button" pendingLabel="Saving details...">Save member details</SubmitButton>

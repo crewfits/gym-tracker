@@ -11,6 +11,6 @@ export function MemberExportButton({ href }: { href: string }) {
     return () => window.removeEventListener("member-filter-updating", listener);
   }, []);
   return updating
-    ? <button className="button secondary" type="button" disabled title="Finish updating filters before exporting"><ArrowDownToLine size={16}/> Export this view</button>
-    : <a className="button secondary" href={href}><ArrowDownToLine size={16}/> Export this view</a>;
+    ? <button className="button secondary small" type="button" disabled title="Finish updating filters before exporting"><ArrowDownToLine size={16}/> Export this view</button>
+    : <a className="button secondary small" href={href}><ArrowDownToLine size={16}/> Export this view</a>;
 }

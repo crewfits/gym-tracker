@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Search } from "lucide-react";
+import { Info, Search } from "lucide-react";
 import { FilterCategories, type FilterCategory, type FilterSelection } from "@/components/filter-categories";
 import { DropdownSelect } from "@/components/dropdown-select";
 import { parseMemberFilters, serializeMemberFilters, type MemberFilters } from "@/lib/member-filters";
@@ -71,11 +71,11 @@ export function MemberSearchFilters({ filters, plans, total }: { filters: Member
     timer.current = setTimeout(() => { timer.current = null; setScheduled(false); navigate(latest.current); }, 400);
   }
   const categories: FilterCategory[] = [
-    { key: "membership", label: "Membership", multiple: true, help: "Active and Expiring soon are separate. Expiring soon ends within 7 days without a scheduled renewal.", options: [{ value: "active", label: "Active" }, { value: "expiring", label: "Expiring soon" }, { value: "expired", label: "Expired" }, { value: "upcoming", label: "Upcoming" }, { value: "not_enrolled", label: "Not enrolled" }], selection: { values: draft.membership } },
-    { key: "payment", label: "Payment", help: "Balance includes all membership periods.", options: [{ value: "due", label: "Balance due" }, { value: "clear", label: "No balance due" }], selection: { values: draft.payment ? [draft.payment] : [] } },
+    { key: "membership", label: "Status", multiple: true, help: "Active and Expiring soon are separate. Expiring soon ends within 7 days without a scheduled renewal.", options: [{ value: "active", label: "Active" }, { value: "expiring", label: "Expiring soon" }, { value: "expired", label: "Expired" }, { value: "upcoming", label: "Upcoming" }, { value: "not_enrolled", label: "Not enrolled" }], selection: { values: draft.membership } },
+    { key: "payment", label: "Due Amount", help: "Balance includes all membership periods.", options: [{ value: "due", label: "Balance due" }, { value: "clear", label: "No balance due" }], selection: { values: draft.payment ? [draft.payment] : [] } },
     { key: "attendance", label: "Attendance", help: "Weeks start on Monday in the gym timezone. Only valid check-ins count. Combine with Membership to narrow the roster.", options: [{ value: "this_week", label: "Checked in this week" }, { value: "no_this_week", label: "No check-in this week" }, { value: "last_week", label: "Checked in last week" }], selection: { values: draft.attendance ? [draft.attendance] : [] } },
     { key: "plans", label: "Plan", multiple: true, help: "Matches the plan shown in the list, including a scheduled renewal. Historical plan names are included.", options: [...[...new Set([...plans, ...draft.plans])].sort().map((name) => ({ value: `plan:${name}`, label: name })), { value: "none", label: "No membership" }], selection: { values: [...draft.plans.map((name) => `plan:${name}`), ...(draft.noMembership ? ["none"] : [])] } },
-    { key: "expiry", label: "Expiry date", dateRangeValue: "custom", help: "Matches the plan end shown in the list. Next 7/30 days includes today through 7/30 days from today, in the gym timezone.", options: [{ value: "today", label: "Today" }, { value: "next7", label: "Next 7 days" }, { value: "next30", label: "Next 30 days" }, { value: "custom", label: "Custom date range" }], selection: { values: draft.expiry ? [draft.expiry] : [], from: draft.from, to: draft.to } },
+    { key: "expiry", label: "Plan End Date", dateRangeValue: "custom", help: "Next 7/30 days includes today through 7/30 days from today, in the gym timezone.", options: [{ value: "today", label: "Today" }, { value: "next7", label: "Next 7 days" }, { value: "next30", label: "Next 30 days" }, { value: "custom", label: "Custom date range" }], selection: { values: draft.expiry ? [draft.expiry] : [], from: draft.from, to: draft.to } },
     { key: "qr", label: "QR pass", multiple: true, options: [{ value: "not_generated", label: "Not generated" }, { value: "not_shared", label: "Not shared" }, { value: "shared", label: "Shared" }, { value: "disabled", label: "Disabled" }], selection: { values: draft.qr } },
   ];
   function apply(key: string, selection: FilterSelection) {
@@ -88,12 +88,18 @@ export function MemberSearchFilters({ filters, plans, total }: { filters: Member
     update(next);
   }
   return <section className="member-search-filters" aria-label="Search and filter members" aria-busy={pending || scheduled}>
-    <div className="member-search-heading"><strong>Member directory</strong><span className="filter-result-summary" role="status">{incomplete ? "Choose a valid expiry date range to update results." : pending || scheduled ? "Updating members…" : `${total.toLocaleString()} member${total === 1 ? "" : "s"} found`}</span></div>
+    <div className="member-search-heading">
+      <div className="member-search-heading-label">
+        <strong>Member directory</strong>
+        <p className="page-info-note"><Info size={14} aria-hidden="true"/> Select a member to open their profile.</p>
+      </div>
+      <span className="filter-result-summary" role="status">{incomplete ? "Choose a valid plan end date range to update results." : pending || scheduled ? "Updating members…" : `${total.toLocaleString()} member${total === 1 ? "" : "s"} found`}</span>
+    </div>
     <form className="member-search-row" onSubmit={(event) => { event.preventDefault(); update({ ...latest.current, q: query, field }, true); }}>
       <div className="search-field-label"><span className="search-field-caption">Search in</span><DropdownSelect className="search-scope-select" label="Search field" value={field} options={fields} onChange={setField}/></div>
       <label className="member-search-input"><span className="sr-only">Search members</span><Search size={18}/><input name="q" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} placeholder={field === "all" ? "Search name, phone, FitKiro ID or member ID" : `Search by ${fields.find((item) => item.value === field)?.label.toLowerCase()}`}/></label>
       <button className="button" disabled={pending}>Search</button>
-      <div className="record-scope"><span>Records</span><DropdownSelect label="Record scope" value={draft.records} options={[{ value: "current", label: "Not archived" }, { value: "archived", label: "Archived" }, { value: "all", label: "All records" }]} onChange={(value) => update({ ...latest.current, records: value }, true)}/></div>
+      <div className="record-scope"><span>Records</span><DropdownSelect label="Record scope" value={draft.records} options={[{ value: "current", label: "Current records" }, { value: "archived", label: "Archived" }, { value: "all", label: "All records" }]} onChange={(value) => update({ ...latest.current, records: value }, true)}/></div>
     </form>
     <div className="member-filter-row"><FilterCategories categories={categories} onChange={apply} onClear={() => update({ ...parseMemberFilters({}), q: latest.current.q, field: latest.current.field, records: latest.current.records, sort: latest.current.sort, order: latest.current.order })}/></div>
     {error && <p role="alert" className="error-text">{error}</p>}

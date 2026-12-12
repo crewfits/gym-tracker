@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { z } from "zod";
 import { requireGym, requirePermission } from "@/lib/auth";
 import { calculateCharge, calculateExpiry, calculatePaymentFollowUpDate, calculateRenewalStart } from "@/lib/domain";
@@ -17,7 +17,10 @@ function feedbackPath(path: string, key: "success" | "error", message: string) {
   url.searchParams.set(key, message);
   return `${url.pathname}${url.search}${url.hash}`;
 }
-function done(path: string, message: string): never { revalidatePath("/", "layout"); redirect(feedbackPath(path, "success", message)); }
+function done(path: string, message: string, redirectType?: Parameters<typeof redirect>[1]): never {
+  revalidatePath("/", "layout");
+  redirect(feedbackPath(path, "success", message), redirectType);
+}
 function actionErrorMessage(error: unknown): string {
   if (typeof error === "object" && error && "digest" in error && String((error as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")) throw error;
   if (error instanceof z.ZodError) return error.issues[0]?.message ?? "Please check the form and try again.";
@@ -26,8 +29,8 @@ function actionErrorMessage(error: unknown): string {
   if (typeof error === "string") return error;
   return "Something went wrong. Please try again.";
 }
-function fail(path: string, error: unknown): never {
-  redirect(feedbackPath(path, "error", actionErrorMessage(error)));
+function fail(path: string, error: unknown, redirectType?: Parameters<typeof redirect>[1]): never {
+  redirect(feedbackPath(path, "error", actionErrorMessage(error)), redirectType);
 }
 
 function photoInput(formData: FormData) {
@@ -116,7 +119,7 @@ export async function updateMember(formData: FormData) {
   const parsed = z.object({ name: text, phone: z.string().trim().min(7), email: z.email().or(z.literal("")), old_member_id: z.string().trim().max(100), notes: z.string(), is_archived: z.string().optional() }).safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
     const fields = [...new Set(parsed.error.issues.map(issue => String(issue.path[0])))];
-    redirect(`/members/${id}?${new URLSearchParams({ invalid_profile_fields: fields.join(",") })}#member-details`);
+    redirect(`/members/${id}?${new URLSearchParams({ invalid_profile_fields: fields.join(",") })}#member-details`, RedirectType.replace);
   }
   const input = parsed.data;
   try {
@@ -132,8 +135,11 @@ export async function updateMember(formData: FormData) {
       profilePhotoPath = null;
     }
     const { error } = await supabase.from("members").update({ name: input.name, phone: input.phone, email: input.email || null, old_member_id: input.old_member_id || null, notes: input.notes || null, profile_photo_path: profilePhotoPath, is_archived: input.is_archived === "on", updated_at: new Date().toISOString() }).eq("id", id).eq("gym_id", gym.id);
-    if (error) throw error; done(`/members/${id}`, "Member updated");
-  } catch (e) { fail(`/members/${id}`, e); }
+    if (error) throw error;
+  } catch (error) {
+    fail(`/members/${id}`, error, RedirectType.replace);
+  }
+  done("/members", "Member updated", RedirectType.replace);
 }
 
 export async function reactivateMember(formData: FormData) {

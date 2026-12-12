@@ -1,3 +1,4 @@
+import { TopbarActions, TopbarInfo } from "@/components/topbar-actions";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import Image from "next/image";
@@ -77,10 +78,9 @@ export default async function ScanPage({ params, searchParams }: { params: Promi
     : "No attendance recorded yet";
 
   return <>
-    <div className="page-head">
-      <div><p className="eyebrow">QR attendance</p><h1>Scan result</h1><p className="muted">Review access and record the movement when allowed.</p></div>
-      <Link className="button secondary" href={`/members/${member.id}`}>Open member</Link>
-    </div>
+    <h1 className="sr-only">Scan result</h1>
+    <TopbarInfo><span className="topbar-context">Review access and record attendance</span></TopbarInfo>
+    <TopbarActions><Link className="button secondary small" href={`/members/${member.id}`}>Open member</Link></TopbarActions>
     <Feedback success={query.success} error={query.error}/>
     <div className="scan-layout">
       <section className={`card scan-card ${paymentDueSoon && qrValid ? "warning" : allowed ? "allowed" : "denied"}`}>

@@ -1,3 +1,4 @@
+import { TopbarActions, TopbarInfo } from "@/components/topbar-actions";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Activity, ArrowRight, IndianRupee, LogIn, RefreshCw, ScanLine, Sparkles, TrendingUp, UserPlus, WalletCards } from "lucide-react";
@@ -81,14 +82,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const engagementEvents = (engagementData ?? []) as EngagementEvent[];
 
   return <>
-    <div className="page-head dashboard-hero">
-      <div>
-        <p className="eyebrow">Today · {formatDisplayDate(today)}</p>
-        <h1>Dashboard</h1>
-        <p className="muted">{selectedView === "current" ? "Today's membership, collection, attendance, and follow-up picture." : "Compare member growth, renewals, and collections over the last six months."}</p>
-      </div>
-      <div className="dashboard-hero-actions">{showFinancials && <DashboardViewSelector value={selectedView}/>}<Link className="button" href="/members/new"><UserPlus size={16}/> Add member</Link></div>
-    </div>
+    <h1 className="sr-only">Dashboard</h1>
+    <TopbarInfo><span className="badge active">Today · {formatDisplayDate(today)}</span></TopbarInfo>
+    <TopbarActions>
+      {showFinancials && <DashboardViewSelector value={selectedView}/>}
+      <Link className="button small" href="/members/new"><UserPlus size={16} aria-hidden="true"/> Add member</Link>
+    </TopbarActions>
     {selectedView === "trends" ? <TrendDashboard trends={trends} currencyCode={currencyCode}/> : <CurrentDashboard summary={summary} statusViews={statusViews} expiring={expiring} paymentFollowUps={paymentFollowUps} expiringTotal={allExpiring.length} paymentFollowupTotal={paymentFollowupTotal} expiringPage={expiringPage} paymentFollowupPage={paymentFollowupPage} expiringPages={expiringPages} paymentFollowupPages={paymentFollowupPages} trends={trends} engagementEvents={engagementEvents} weekStart={weekStart} previousWeekStart={previousWeekStart} previousWeekEnd={previousWeekEnd} today={today} gymName={gym.name} timezone={gym.timezone} currencyCode={currencyCode} showFinancials={showFinancials}/>}
   </>;
 }

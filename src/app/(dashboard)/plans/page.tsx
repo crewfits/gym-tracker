@@ -42,18 +42,15 @@ export default async function Plans({ searchParams }: PageProps<"/plans">) {
   };
 
   return <>
-    <div className="page-head">
-      <div>
-        <p className="eyebrow">Catalogue</p>
-        <h1>Membership plans</h1>
-        <p className="plans-scope-note"><Info size={14} aria-hidden="true"/> Plan changes apply only to future enrollments and renewals.</p>
-      </div>
-    </div>
+    <h1 className="sr-only">Membership plans</h1>
     <Feedback success={success} error={error}/>
     <div className="plans-layout">
       <section className="card plans-table-card">
         <div className="plans-table-head">
-          <h2>Plan catalogue</h2>
+          <div className="plans-table-heading">
+            <h2>Plan catalogue</h2>
+            <p className="page-info-note"><Info size={14} aria-hidden="true"/> Plan changes apply only to future enrollments and renewals.</p>
+          </div>
           <span>{activeCount} active · {sortedPlans.length - activeCount} archived</span>
         </div>
         <div className="table-wrap">
@@ -83,13 +80,13 @@ export default async function Plans({ searchParams }: PageProps<"/plans">) {
           <h2>Add plan</h2>
           <p className="muted">Create a reusable plan for new members and renewals.</p>
         </div>
-        <div className="field"><label htmlFor="new-plan-name">Name</label><input id="new-plan-name" name="name" required placeholder="Monthly"/></div>
+        <div className="field"><label htmlFor="new-plan-name">Name <span className="required-marker" aria-hidden="true">*</span></label><input id="new-plan-name" name="name" required placeholder="Monthly"/></div>
         <div className="form-grid">
-          <div className="field"><label htmlFor="new-plan-duration">Duration</label><input id="new-plan-duration" type="number" name="duration_value" min="1" defaultValue="1" required/></div>
+          <div className="field"><label htmlFor="new-plan-duration">Duration <span className="required-marker" aria-hidden="true">*</span></label><input id="new-plan-duration" type="number" name="duration_value" min="1" defaultValue="1" required/></div>
           <PlanDurationUnitField/>
         </div>
         <div className="field">
-          <label htmlFor="new-plan-fee">Standard fee ({currencyCode})</label>
+          <label htmlFor="new-plan-fee">Standard fee ({currencyCode}) <span className="required-marker" aria-hidden="true">*</span></label>
           <div className="enrollment-price-input">
             <span aria-hidden="true">{currencyCode === "INR" ? "₹" : currencyCode}</span>
             <input id="new-plan-fee" type="number" name="fee" min="0" step="0.01" required/>

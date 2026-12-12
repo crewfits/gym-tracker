@@ -1,3 +1,4 @@
+import { TopbarActions, TopbarInfo } from "@/components/topbar-actions";
 import Link from "next/link";
 import { enrollWithPayments } from "@/app/actions/split-payments";
 import { MembershipForm } from "@/components/membership-form";
@@ -13,10 +14,9 @@ export default async function Enroll({ params, searchParams }: { params: Promise
     loadStaffHandlers(supabase, gym.id, user.id),
   ]);
   return <>
-    <div className="page-head">
-      <div><p className="eyebrow">New membership</p><h1>Enroll member</h1><p className="muted">Choose a plan, membership period and opening payment.</p></div>
-      <Link className="button secondary" href={`/members/${id}`}>Cancel</Link>
-    </div>
+    <h1 className="sr-only">Enroll member</h1>
+    <TopbarInfo><span className="topbar-context">Choose a plan, membership period and opening payment</span></TopbarInfo>
+    <TopbarActions><Link className="button secondary small" href={`/members/${id}`}>Cancel</Link></TopbarActions>
     <MembershipForm
       memberId={id}
       plans={(plans ?? []) as Plan[]}

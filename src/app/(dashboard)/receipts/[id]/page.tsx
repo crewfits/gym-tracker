@@ -1,3 +1,4 @@
+import { TopbarActions } from "@/components/topbar-actions";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Mail } from "lucide-react";
@@ -95,14 +96,14 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
             {currentBalancePaise !== balanceDuePaise && <small className="muted">The selected receipt shows the balance at the time of that payment.</small>}
           </div>
         </section>}
-        <div className="receipt-actions no-print">
+        <TopbarActions>
           <PrintButton/>
           <form action={emailReceipt}>
             <input type="hidden" name="payment_id" value={primaryPayment.id}/>
-            <SubmitButton className="button secondary" pendingLabel="Emailing…"><Mail size={16} aria-hidden="true"/> Email receipt</SubmitButton>
+            <SubmitButton className="button secondary small" pendingLabel="Emailing…"><Mail size={16} aria-hidden="true"/> Email receipt</SubmitButton>
           </form>
           <ShareReceiptButton receiptNumber={primaryPayment.receipt_number} url={publicUrl}/>
-        </div>
+        </TopbarActions>
         <div className="receipt-action-footer no-print">
           <Link className="button secondary" href={`/members/${member.id}`}><ArrowLeft size={16} aria-hidden="true"/> Back to member</Link>
           {canAccess(viewer, "payments.manage") && receiptPayments.length === 1 && remainingPaise > 0 && <ReversePaymentForm paymentId={payment.id} memberId={member.id} remainingPaise={remainingPaise} currencyCode={currencyCode} action={reversePayment}/>}

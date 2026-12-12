@@ -49,7 +49,7 @@ export function parseMemberFilters(params: Params): MemberFilters {
   };
   if (!Number.isSafeInteger(result.page) || result.page < 1 || result.page > 100000) result.page = 1;
   if (result.expiry === "custom") {
-    if (!validDate(result.from) || !validDate(result.to) || result.from > result.to) throw new MemberFilterError("Choose a valid expiry date range with the end on or after the start.");
+    if (!validDate(result.from) || !validDate(result.to) || result.from > result.to) throw new MemberFilterError("Choose a valid plan end date range with the end on or after the start.");
   } else { result.from = ""; result.to = ""; }
   // Old dashboard/bookmark links remain usable. Explicit new groups win.
   const legacy = one("status", [...membershipOptions, "outstanding", "archived", "all", ...qrOptions.map((value) => `qr_${value}`), "visited_this_week", "visited_last_week", "slipping"]);

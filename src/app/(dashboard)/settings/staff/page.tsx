@@ -44,9 +44,7 @@ export default async function StaffSettingsPage({ searchParams }: PageProps<"/se
   const error = typeof params.error === "string" ? params.error : undefined;
 
   return <>
-    <div className="page-head">
-      <div><p className="eyebrow">Access control</p><h1>{showFeatureFlags ? "Staff and feature flags" : "Staff access"}</h1><p className="muted">{showFeatureFlags ? "Create staff logins, disable access, and preview feature-gated UI before enabling it for the gym." : "Create staff logins and disable staff access for this gym."}</p></div>
-    </div>
+    <h1 className="sr-only">{showFeatureFlags ? "Staff and feature flags" : "Staff access"}</h1>
     <Feedback success={success} error={error} warning={success?.includes("password setup email") ? "The staff member must use the link in the email to choose a password before signing in. The link expires according to the Supabase Auth email-link settings." : undefined}/>
 
     <div className="settings-top-grid staff-settings-grid">
@@ -95,10 +93,10 @@ export default async function StaffSettingsPage({ searchParams }: PageProps<"/se
         <div className="settings-section-head"><span><UserPlus size={18} aria-hidden="true"/></span><div><h2 id="staff-create-heading">Create staff login</h2><p className="muted">The staff member receives an email to set their password.</p></div></div>
         <form action={createStaffUser} className="staff-create-form">
           <div className="form-grid">
-            <div className="field"><label htmlFor="staff-create-email">Email</label><input id="staff-create-email" type="email" name="email" required placeholder="staff@example.com"/></div>
-            <div className="field"><label htmlFor="staff-create-display_name">Name</label><input id="staff-create-display_name" name="display_name" required placeholder="Staff name"/></div>
-            <div className="field"><label htmlFor="staff-create-phone">Phone</label><input id="staff-create-phone" type="tel" name="phone" placeholder="Optional"/></div>
-            <SettingsSelectField label="Role" name="role" defaultValue="trainer" options={roleOptions}/>
+            <div className="field"><label htmlFor="staff-create-email">Email <span className="required-marker" aria-hidden="true">*</span></label><input id="staff-create-email" type="email" name="email" required placeholder="staff@example.com"/></div>
+            <div className="field"><label htmlFor="staff-create-display_name">Name <span className="required-marker" aria-hidden="true">*</span></label><input id="staff-create-display_name" name="display_name" required maxLength={120} placeholder="Staff name"/></div>
+            <div className="field"><label htmlFor="staff-create-phone">Phone <span className="enrollment-optional">(optional)</span></label><input id="staff-create-phone" type="tel" name="phone" maxLength={30}/></div>
+            <SettingsSelectField label="Role" name="role" defaultValue="trainer" options={roleOptions} required/>
           </div>
           <SubmitButton className="button" pendingLabel="Creating staff...">Create staff login</SubmitButton>
         </form>

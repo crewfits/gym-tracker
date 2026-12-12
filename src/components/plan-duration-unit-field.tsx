@@ -14,8 +14,8 @@ export function PlanDurationUnitField() {
   const [unit, setUnit] = useState<DurationUnit>("months");
 
   return <div className="field">
-    <label htmlFor={id}>Unit</label>
+    <label htmlFor={id}>Unit <span className="required-marker" aria-hidden="true">*</span></label>
     <input type="hidden" name="duration_unit" value={unit}/>
-    <DropdownSelect label="Duration unit" value={unit} options={units} onChange={setUnit} triggerProps={{ id }}/>
+    <DropdownSelect label="Duration unit (required)" value={unit} options={units} onChange={setUnit} triggerProps={{ id }}/>
   </div>;
 }

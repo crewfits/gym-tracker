@@ -1,5 +1,6 @@
 "use client";
 
+import { TopbarActions, TopbarInfo } from "@/components/topbar-actions";
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
@@ -295,10 +296,20 @@ export function CameraScanner() {
   }
 
   return <div className="camera-scanner" style={{ "--camera-preview-ratio": previewRatio } as CSSProperties}>
+    <TopbarInfo>
+      <div className="camera-controls" role="group" aria-label="Scanner controls">
+        <label><span>Beep volume <strong>{beepStrength === 0 ? "Muted" : `${beepStrength}/10`}</strong></span><input type="range" min="0" max="10" step="1" value={beepStrength} onChange={(event) => updateBeepStrength(event.target.value)}/></label>
+        <div className="camera-timer-options" role="group" aria-label="Result close timer"><span>Result closes after</span>{[2, 5, 10, 30].map((seconds) => <button key={seconds} type="button" aria-pressed={seconds === closeSeconds} className={seconds === closeSeconds ? "selected" : ""} onClick={() => updateCloseSeconds(seconds)}>{seconds}s</button>)}</div>
+        <button type="button" className="button secondary small" onClick={() => signal(true, beepStrengthRef.current)}>Test beep</button>
+        <button type="button" className="button secondary small camera-switch" onClick={() => { facingRef.current = facingRef.current === "environment" ? "user" : "environment"; void startCamera(); }}><SwitchCamera size={18}/> Switch camera</button>
+      </div>
+    </TopbarInfo>
+    <TopbarActions>
+      {!isInstalled && <button className="button secondary small" onClick={() => void installApp()}><Download size={16} aria-hidden="true"/> Install app</button>}
+    </TopbarActions>
     <header className="camera-scanner-head">
       <div><h1>Show your QR pass</h1><p className="camera-subtitle">Hold your QR pass in view to record attendance.</p></div>
       <div className="camera-head-actions">
-        {!isInstalled && <button className="button secondary small" onClick={() => void installApp()}><Download size={16} aria-hidden="true"/> Install app</button>}
         <span className="camera-live" data-state={cameraError ? "error" : isStarting || isPending ? "busy" : "ready"} role="status">
           <i aria-hidden="true"/> {cameraError ? "Camera unavailable" : isStarting ? "Opening camera" : isPending ? "Recording" : "Ready to scan"}
         </span>
@@ -321,14 +332,6 @@ export function CameraScanner() {
           <button className="button" onClick={() => void startCamera()}>Try again</button>
         </div>
       </div>}
-    </div>
-    <div className="camera-controls">
-      <label><span>Beep volume <strong>{beepStrength === 0 ? "Muted" : `${beepStrength}/10`}</strong></span><input type="range" min="0" max="10" step="1" value={beepStrength} onChange={(event) => updateBeepStrength(event.target.value)}/></label>
-      <div className="camera-timer-options" role="group" aria-label="Result close timer"><span>Result closes after <strong>{closeSeconds}s</strong></span>{[2, 5, 10, 30].map((seconds) => <button key={seconds} type="button" className={seconds === closeSeconds ? "selected" : ""} onClick={() => updateCloseSeconds(seconds)}>{seconds}s</button>)}</div>
-      <div className="camera-control-actions">
-        <button type="button" className="button secondary small" onClick={() => signal(true, beepStrengthRef.current)}>Test beep</button>
-        <button type="button" className="button secondary small camera-switch" onClick={() => { facingRef.current = facingRef.current === "environment" ? "user" : "environment"; void startCamera(); }}><SwitchCamera size={18}/> Switch camera</button>
-      </div>
     </div>
   </div>;
 }
