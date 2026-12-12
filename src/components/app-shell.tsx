@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type MouseEvent } from "react";
-import { Bell, Camera, Dumbbell, LayoutDashboard, LogOut, Menu, ReceiptText, ScanLine, Settings, Tags, Users } from "lucide-react";
+import { Bell, Camera, Dumbbell, LayoutDashboard, LogOut, Menu, ReceiptText, ScanLine, Settings, Tags, UserRound, Users } from "lucide-react";
 import { signOut } from "@/app/actions/auth";
 import { BackButton } from "@/components/back-button";
+import { TopbarActionsTarget, TopbarInfoTarget } from "@/components/topbar-actions";
 import { SubmitButton } from "@/components/submit-button";
 import { canAccess, type Permission, type Viewer } from "@/lib/permissions";
 
@@ -26,7 +27,7 @@ function logicalBackFallback(pathname: string): string {
   if (memberTask) return `/members/${memberTask[1]}`;
   if (/^\/members\/[^/]+$/.test(pathname) || pathname === "/members/new") return "/members";
   if (/^\/plans\/[^/]+\/edit$/.test(pathname)) return "/plans";
-  if (/^\/receipts\/[^/]+$/.test(pathname)) return "/transactions";
+  if (/^\/(?:payments|receipts)\/[^/]+$/.test(pathname)) return "/transactions";
   if (/^\/scan\/[^/]+$/.test(pathname) || pathname === "/scanner") return "/attendance";
   return "/";
 }
@@ -45,6 +46,7 @@ function routeTitle(pathname: string): string {
   if (pathname === "/scanner") return "QR scanner";
   if (/^\/scan\/[^/]+$/.test(pathname) || /^\/s\/[^/]+$/.test(pathname)) return "QR attendance";
   if (pathname === "/transactions") return "Transactions";
+  if (/^\/payments\/[^/]+$/.test(pathname)) return "Payment recorded";
   if (/^\/receipts\/[^/]+$/.test(pathname)) return "Payment receipt";
   if (pathname === "/plans") return "Membership plans";
   if (/^\/plans\/[^/]+\/edit$/.test(pathname)) return "Edit membership plan";
@@ -88,18 +90,22 @@ function RouteLoadingPreview() {
   </div>;
 }
 
-export function AppShell({ gymName, viewer, children }: { gymName: string; viewer: Viewer; children: React.ReactNode }) {
+export function AppShell({ gymName, currentUserName, viewer, children }: { gymName: string; currentUserName: string; viewer: Viewer; children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const search = searchParams.toString();
   const currentHref = currentRoute(pathname, search);
+  const [topbarInfoTarget, setTopbarInfoTarget] = useState<HTMLDivElement | null>(null);
+  const [topbarActionsTarget, setTopbarActionsTarget] = useState<HTMLDivElement | null>(null);
   const [initialPath] = useState(pathname);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [isNavigating, startNavigation] = useTransition();
   const pendingTableRef = useRef<HTMLElement | null>(null);
+  const pendingFilterHrefRef = useRef<string | null>(null);
   const scanMode = pathname.startsWith("/scan") || pathname.startsWith("/s/") || pathname === "/scanner";
   const activePath = isNavigating && pendingHref ? routePath(pendingHref) : pathname;
+  const showBackButton = !links.some(({ href }) => href === pathname);
   const isQueryNavigation = Boolean(isNavigating && pendingHref && routePath(pendingHref) === pathname);
   const visibleLinks = links.filter((link) => canAccess(viewer, link.permission));
 
@@ -109,6 +115,29 @@ export function AppShell({ gymName, viewer, children }: { gymName: string; viewe
     pendingTableRef.current.removeAttribute("aria-busy");
     pendingTableRef.current = null;
   }, [isNavigating]);
+
+  useEffect(() => {
+    const onFilterNavigation = (event: Event) => {
+      const href = (event as CustomEvent<{ href?: string }>).detail?.href;
+      if (!href || pathname !== "/members") return;
+      const target = new URL(href, window.location.origin);
+      const targetHref = currentRoute(target.pathname, target.searchParams.toString());
+      if (targetHref === currentHref) return;
+      pendingFilterHrefRef.current = targetHref;
+      const source = document.querySelector<HTMLElement>(".member-search-filters");
+      if (source) markTablePending(source);
+    };
+    window.addEventListener("member-filter-navigation", onFilterNavigation);
+    return () => window.removeEventListener("member-filter-navigation", onFilterNavigation);
+  }, [currentHref, pathname]);
+
+  useEffect(() => {
+    if (!pendingFilterHrefRef.current || currentHref !== pendingFilterHrefRef.current) return;
+    pendingFilterHrefRef.current = null;
+    pendingTableRef.current?.classList.remove("is-query-updating");
+    pendingTableRef.current?.removeAttribute("aria-busy");
+    pendingTableRef.current = null;
+  }, [currentHref]);
 
   function markTablePending(source: Element) {
     const sortableHeader = document.querySelector<HTMLElement>(".sortable-heading");
@@ -137,7 +166,13 @@ export function AppShell({ gymName, viewer, children }: { gymName: string; viewe
     event.preventDefault();
     if (url.pathname === pathname) markTablePending(anchor);
     setPendingHref(targetHref);
-    startNavigation(() => router.push(`${targetHref}${url.hash}`));
+    startNavigation(() => router.push(`${targetHref}${url.hash}`, { scroll: !anchor.classList.contains("sortable-heading") }));
+  }
+
+  function handleSortNavigation(event: MouseEvent<HTMLDivElement>) {
+    if (event.target instanceof Element && event.target.closest("a.sortable-heading")) {
+      handleInternalNavigation(event);
+    }
   }
 
   function handleQuerySubmit(event: FormEvent<HTMLDivElement>) {
@@ -158,5 +193,5 @@ export function AppShell({ gymName, viewer, children }: { gymName: string; viewe
     startNavigation(() => router.push(targetHref, { scroll: false }));
   }
 
-  return <div className={`app ${scanMode ? "scan-app" : ""}`} onClick={handleInternalNavigation} onSubmit={handleQuerySubmit}><aside className="sidebar"><div className="brand-row"><Link className="brand" href="/" aria-label="Go to dashboard"><span className="brand-mark"><Dumbbell size={20}/></span> FitKiro</Link><details className="scan-menu"><summary aria-label="Open navigation"><Menu size={20}/></summary><div className="scan-menu-panel">{canAccess(viewer, "attendance.scan") && <Link href="/scanner"><Camera size={17}/> Scanner</Link>}{canAccess(viewer, "attendance.view") && <Link href="/attendance"><ScanLine size={17}/> Attendance</Link>}{canAccess(viewer, "members.view") && <Link className="pwa-full-app-only" href="/members"><Users size={17}/> Members</Link>}{canAccess(viewer, "members.view") && <Link className="pwa-full-app-only" href="/"><LayoutDashboard size={17}/> Dashboard</Link>}<form action={signOut}><SubmitButton pendingLabel="Signing out…"><LogOut size={17}/> Sign out</SubmitButton></form></div></details></div><nav className="nav">{visibleLinks.map(({ href, label, icon: Icon, scannerApp, exact }) => { const active = pathMatchesTarget(activePath, href, exact); return <Link className={`${active ? "active" : ""}${scannerApp ? "" : " pwa-full-app-only"}`.trim() || undefined} href={href} key={href}><Icon size={18}/> {label}</Link>; })}<form action={signOut}><SubmitButton pendingLabel="Signing out…"><LogOut size={18}/> Sign out</SubmitButton></form></nav></aside><main className="main"><div className={`route-progress ${isNavigating && !isQueryNavigation ? "is-active" : ""}`} aria-hidden="true"/><header className="topbar"><div className="topbar-page">{pathname !== "/" && <BackButton fallback={logicalBackFallback(pathname)} useHistory={pathname !== initialPath}/>}<strong className="topbar-title">{routeTitle(activePath)}</strong></div><strong className="topbar-gym">{gymName}</strong></header><div className="content">{isNavigating && !isQueryNavigation ? <RouteLoadingPreview/> : children}</div></main></div>;
+  return <div className={`app ${scanMode ? "scan-app" : ""}`} onClickCapture={handleSortNavigation} onClick={handleInternalNavigation} onSubmit={handleQuerySubmit}><aside className="sidebar"><div className="brand-row"><Link className="brand" href="/" aria-label="Go to dashboard"><span className="brand-mark"><Dumbbell size={20}/></span> FitKiro</Link><div className="sidebar-gym-identity"><span className="sidebar-gym-name" title={gymName}>{gymName}</span></div><details className="scan-menu"><summary aria-label="Open navigation"><Menu size={20}/></summary><div className="scan-menu-panel">{canAccess(viewer, "attendance.scan") && <Link href="/scanner"><Camera size={17}/> Scanner</Link>}{canAccess(viewer, "attendance.view") && <Link href="/attendance"><ScanLine size={17}/> Attendance</Link>}{canAccess(viewer, "members.view") && <Link className="pwa-full-app-only" href="/members"><Users size={17}/> Members</Link>}{canAccess(viewer, "members.view") && <Link className="pwa-full-app-only" href="/"><LayoutDashboard size={17}/> Dashboard</Link>}<form action={signOut}><SubmitButton pendingLabel="Signing out…"><LogOut size={17}/> Sign out</SubmitButton></form></div></details></div><nav className="nav">{visibleLinks.map(({ href, label, icon: Icon, scannerApp, exact }) => { const active = pathMatchesTarget(activePath, href, exact); return <Link className={`${active ? "active" : ""}${scannerApp ? "" : " pwa-full-app-only"}`.trim() || undefined} href={href} key={href}><Icon size={18}/> {label}</Link>; })}<form action={signOut}><SubmitButton pendingLabel="Signing out…"><LogOut size={18}/> Sign out</SubmitButton></form></nav></aside><main className="main"><div className={`route-progress ${isNavigating && !isQueryNavigation ? "is-active" : ""}`} aria-hidden="true"/><header className="topbar"><div className="topbar-page">{showBackButton && <BackButton fallback={logicalBackFallback(pathname)} useHistory={pathname !== initialPath}/>}<strong className="topbar-title">{routeTitle(activePath)}</strong><div ref={setTopbarInfoTarget} className="topbar-info"/></div><div className="topbar-end"><div ref={setTopbarActionsTarget} className="topbar-actions"/><div className="topbar-user-identity"><span className="topbar-user-label"><UserRound size={13} aria-hidden="true"/> Signed in as</span><strong className="topbar-user" title={currentUserName}>{currentUserName}</strong></div></div></header><div className="content">{isNavigating && !isQueryNavigation ? <RouteLoadingPreview/> : <TopbarActionsTarget.Provider value={topbarActionsTarget}><TopbarInfoTarget.Provider value={topbarInfoTarget}>{children}</TopbarInfoTarget.Provider></TopbarActionsTarget.Provider>}</div></main></div>;
 }

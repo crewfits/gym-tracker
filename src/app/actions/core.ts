@@ -1,15 +1,13 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { z } from "zod";
-import { requestAppOrigin } from "@/lib/app-origin";
 import { requireGym, requirePermission } from "@/lib/auth";
-import { calculateCharge, calculateExpiry, calculatePaymentFollowUpDate, calculateRenewalStart, formatInr, normalizeCurrencyCode } from "@/lib/domain";
+import { calculateCharge, calculateExpiry, calculatePaymentFollowUpDate, calculateRenewalStart } from "@/lib/domain";
 import { memberPhotoBucket } from "@/lib/member-photo";
-import { createReceiptToken } from "@/lib/receipt-token";
 import { newMemberSchema, memberValidationErrors, type CreateMemberResult } from "@/lib/new-member-validation";
 import { decodePhotoDataUrl, saveMemberPhoto } from "@/lib/member-photo-upload";
-import { Resend } from "resend";
+import { type SplitPaymentResult } from "@/lib/split-payments";
 
 const text = z.string().trim().min(1);
 const money = z.coerce.number().min(0).transform(v => Math.round(v * 100));
@@ -19,7 +17,10 @@ function feedbackPath(path: string, key: "success" | "error", message: string) {
   url.searchParams.set(key, message);
   return `${url.pathname}${url.search}${url.hash}`;
 }
-function done(path: string, message: string): never { revalidatePath("/", "layout"); redirect(feedbackPath(path, "success", message)); }
+function done(path: string, message: string, redirectType?: Parameters<typeof redirect>[1]): never {
+  revalidatePath("/", "layout");
+  redirect(feedbackPath(path, "success", message), redirectType);
+}
 function actionErrorMessage(error: unknown): string {
   if (typeof error === "object" && error && "digest" in error && String((error as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")) throw error;
   if (error instanceof z.ZodError) return error.issues[0]?.message ?? "Please check the form and try again.";
@@ -28,8 +29,8 @@ function actionErrorMessage(error: unknown): string {
   if (typeof error === "string") return error;
   return "Something went wrong. Please try again.";
 }
-function fail(path: string, error: unknown): never {
-  redirect(feedbackPath(path, "error", actionErrorMessage(error)));
+function fail(path: string, error: unknown, redirectType?: Parameters<typeof redirect>[1]): never {
+  redirect(feedbackPath(path, "error", actionErrorMessage(error)), redirectType);
 }
 
 function photoInput(formData: FormData) {
@@ -84,6 +85,10 @@ export async function createMember(formData: FormData): Promise<CreateMemberResu
     const result = data as { member_id?: string; payment_id?: string } | null;
     if (!result?.member_id) throw new Error("Member was created but the result could not be loaded");
     createdMemberId = result.member_id;
+    if (input.old_member_id) {
+      const { error: oldMemberIdError } = await supabase.from("members").update({ old_member_id: input.old_member_id, updated_at: new Date().toISOString() }).eq("id", result.member_id).eq("gym_id", gym.id);
+      if (oldMemberIdError) throw oldMemberIdError;
+    }
     let photoWarning = "";
     if (selectedPhoto.dataUrl) {
       try {
@@ -111,8 +116,13 @@ export async function createMember(formData: FormData): Promise<CreateMemberResu
 
 export async function updateMember(formData: FormData) {
   const id = String(formData.get("id"));
+  const parsed = z.object({ name: text, phone: z.string().trim().min(7), email: z.email().or(z.literal("")), old_member_id: z.string().trim().max(100), notes: z.string(), is_archived: z.string().optional() }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    const fields = [...new Set(parsed.error.issues.map(issue => String(issue.path[0])))];
+    redirect(`/members/${id}?${new URLSearchParams({ invalid_profile_fields: fields.join(",") })}#member-details`, RedirectType.replace);
+  }
+  const input = parsed.data;
   try {
-    const input = z.object({ name: text, phone: z.string().trim().min(7), email: z.email().or(z.literal("")), notes: z.string(), is_archived: z.string().optional() }).parse(Object.fromEntries(formData));
     const { supabase, gym } = await requirePermission("members.manage");
     const selectedPhoto = photoInput(formData);
     const { data: existing, error: existingError } = await supabase.from("members").select("profile_photo_path").eq("id", id).eq("gym_id", gym.id).maybeSingle();
@@ -124,9 +134,12 @@ export async function updateMember(formData: FormData) {
       await removeMemberPhoto(supabase, existing.profile_photo_path);
       profilePhotoPath = null;
     }
-    const { error } = await supabase.from("members").update({ name: input.name, phone: input.phone, email: input.email || null, notes: input.notes || null, profile_photo_path: profilePhotoPath, is_archived: input.is_archived === "on", updated_at: new Date().toISOString() }).eq("id", id).eq("gym_id", gym.id);
-    if (error) throw error; done(`/members/${id}`, "Member updated");
-  } catch (e) { fail(`/members/${id}`, e); }
+    const { error } = await supabase.from("members").update({ name: input.name, phone: input.phone, email: input.email || null, old_member_id: input.old_member_id || null, notes: input.notes || null, profile_photo_path: profilePhotoPath, is_archived: input.is_archived === "on", updated_at: new Date().toISOString() }).eq("id", id).eq("gym_id", gym.id);
+    if (error) throw error;
+  } catch (error) {
+    fail(`/members/${id}`, error, RedirectType.replace);
+  }
+  done("/members", "Member updated", RedirectType.replace);
 }
 
 export async function reactivateMember(formData: FormData) {
@@ -255,6 +268,71 @@ export async function removeMistakenRenewal(formData: FormData) {
   } catch (e) { fail(`/members/${memberId}`, e); }
 }
 
+export async function correctMembershipHistory(formData: FormData): Promise<SplitPaymentResult> {
+  try {
+    const requestId = z.uuid().parse(formData.get("request_id"));
+    const input = z.object({
+      member_id: z.uuid(),
+      membership_id: z.uuid(),
+      plan_id: z.uuid(),
+      starts_on: z.iso.date(),
+      expires_on: z.iso.date(),
+      subtotal: money,
+      discount: money,
+      gst_rate: z.coerce.number().min(0).max(100),
+      amount_paid: money,
+      method: z.enum(["cash", "upi", "card", "bank_transfer"]).optional().default("cash"),
+      paid_on: z.iso.date().optional(),
+      reference: z.string().trim().max(200).optional().default(""),
+      reason: text.max(240),
+    }).superRefine((value, context) => {
+      if (value.expires_on < value.starts_on) {
+        context.addIssue({ code: "custom", path: ["expires_on"], message: "Membership end date cannot be before the start date" });
+      }
+    }).parse(Object.fromEntries(formData));
+    const { supabase, role } = await requirePermission("members.manage");
+    if (role !== "owner") throw new Error("Only the gym owner can correct saved membership history");
+    const charge = calculateCharge(input.subtotal, input.discount, Math.round(input.gst_rate * 100));
+    if (input.amount_paid > charge.totalPaise) return { ok: false, fieldErrors: { amount_paid: "Amount paid cannot exceed the plan total." } };
+    const { data: result, error } = await supabase.rpc("correct_membership_with_final_payment", {
+      p_request_id: requestId,
+      p_member_id: input.member_id,
+      p_membership_id: input.membership_id,
+      p_plan_id: input.plan_id,
+      p_starts_on: input.starts_on,
+      p_expires_on: input.expires_on,
+      p_subtotal_paise: charge.subtotalPaise,
+      p_discount_paise: charge.discountPaise,
+      p_gst_rate_basis_points: charge.gstRateBasisPoints,
+      p_tax_paise: charge.taxPaise,
+      p_total_paise: charge.totalPaise,
+      p_target_paid_paise: input.amount_paid,
+      p_method: input.method,
+      p_paid_on: input.paid_on ?? new Date().toISOString().slice(0, 10),
+      p_reference: input.reference,
+      p_reason: input.reason,
+    });
+    if (error) {
+      return error.hint === "payments"
+        ? { ok: false, fieldErrors: { payments: error.message } }
+        : { ok: false, fieldErrors: {}, error: error.message };
+    }
+    const summary = result as { operation_id?: string; payment_ids?: string[]; reversed_paise?: number; balance_paise?: number } | null;
+    const reversed = Number(summary?.reversed_paise ?? 0);
+    const balance = Number(summary?.balance_paise ?? 0);
+    const paymentId = summary?.payment_ids?.[0];
+    revalidatePath("/", "layout");
+    if (paymentId) {
+      return { ok: true, location: `/receipts/${paymentId}?success=${encodeURIComponent("Membership corrected and the payment receipt is ready.")}` };
+    }
+    const suffix = reversed > 0 ? " Excess payment was reversed in the audit history." : balance > 0 ? " A balance remains due." : " No payment was required.";
+    return { ok: true, location: `/members/${input.member_id}?view=history&success=${encodeURIComponent(`Membership and charge corrected.${suffix}`)}` };
+  } catch (error) {
+    if (error instanceof z.ZodError) return { ok: false, fieldErrors: Object.fromEntries(error.issues.map(issue => [String(issue.path[0]), issue.message])) };
+    return { ok: false, fieldErrors: {}, error: actionErrorMessage(error) };
+  }
+}
+
 export async function recordPayment(formData: FormData) {
   const chargeId = String(formData.get("charge_id")); const memberId = String(formData.get("member_id"));
   try {
@@ -268,19 +346,34 @@ export async function recordPayment(formData: FormData) {
   } catch (e) { fail(`/members/${memberId}/pay?charge=${chargeId}`, e); }
 }
 
+async function saveChargeDueDate(formData: FormData, memberId: string) {
+  const input = z.object({ charge_id: z.uuid(), due_on: z.iso.date() }).parse(Object.fromEntries(formData));
+  const { supabase, gym } = await requirePermission("reminders.manage");
+  const { data: charge, error: chargeError } = await supabase.from("charges")
+    .select("id,memberships!inner(member_id,reverted_at)").eq("id", input.charge_id).eq("gym_id", gym.id)
+    .eq("memberships.member_id", memberId).is("memberships.reverted_at", null).maybeSingle();
+  if (chargeError) throw chargeError;
+  if (!charge) throw new Error("Membership charge not found");
+  const { error } = await supabase.from("charges").update({ due_on: input.due_on }).eq("id", input.charge_id).eq("gym_id", gym.id);
+  if (error) throw error;
+  return input.due_on;
+}
+
+export async function updateChargeDueDateInline(formData: FormData) {
+  try {
+    const dueOn = await saveChargeDueDate(formData, String(formData.get("member_id")));
+    revalidatePath("/", "layout");
+    return { ok: true as const, dueOn };
+  } catch (error) {
+    return { ok: false as const, error: actionErrorMessage(error) };
+  }
+}
+
 export async function updateChargeDueDate(formData: FormData) {
   const memberId = String(formData.get("member_id"));
   const returnPath = formData.get("return_path") === "/reminders?filter=payments" ? "/reminders?filter=payments" : `/members/${memberId}`;
   try {
-    const input = z.object({ charge_id: z.uuid(), due_on: z.iso.date() }).parse(Object.fromEntries(formData));
-    const { supabase, gym } = await requirePermission("reminders.manage");
-    const { data: charge, error: chargeError } = await supabase.from("charges")
-      .select("id,memberships!inner(member_id,reverted_at)").eq("id", input.charge_id).eq("gym_id", gym.id)
-      .eq("memberships.member_id", memberId).is("memberships.reverted_at", null).maybeSingle();
-    if (chargeError) throw chargeError;
-    if (!charge) throw new Error("Membership charge not found");
-    const { error } = await supabase.from("charges").update({ due_on: input.due_on }).eq("id", input.charge_id).eq("gym_id", gym.id);
-    if (error) throw error;
+    await saveChargeDueDate(formData, memberId);
     done(returnPath, "Payment follow-up date updated");
   } catch (error) {
     fail(returnPath, error);
@@ -312,17 +405,28 @@ export async function updateSettings(formData: FormData) {
 
 export async function emailReceipt(formData: FormData) {
   const paymentId = String(formData.get("payment_id"));
+  const returnMember = z.uuid().safeParse(formData.get("return_member_id"));
+  const returnPage = z.coerce.number().int().min(1).max(100000).safeParse(formData.get("return_receipt_page"));
+  const returnPath = returnMember.success
+    ? `/members/${returnMember.data}/qr${returnPage.success && returnPage.data > 1 ? `?receipts=${returnPage.data}` : ""}#receipts`
+    : `/receipts/${paymentId}`;
   try {
-    const { supabase, gym } = await requirePermission("payments.manage");
-    const { data: p } = await supabase.from("payments").select("*, charges!inner(*, memberships!inner(*, members!inner(*)))").eq("id", paymentId).eq("gym_id", gym.id).single();
-    if (!p) throw new Error("Receipt not found");
-    const member = p.charges.memberships.members;
-    if (!member.email) throw new Error("This member has no email address");
-    if (!process.env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not configured");
-    const url = `${await requestAppOrigin()}/r/${createReceiptToken(p.id)}`;
-    const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({ from: process.env.RESEND_FROM_EMAIL ?? "FitKiro <onboarding@resend.dev>", to: member.email, subject: `Receipt ${p.receipt_number} from ${gym.name}`, html: `<p>Hi ${escapeHtml(member.name)},</p><p>We received your payment of ${formatInr(Number(p.amount_paise), normalizeCurrencyCode(gym.currency_code))}.</p><p><a href="${url}">View receipt ${p.receipt_number}</a></p><p>${escapeHtml(gym.name)}</p>` });
-    if (error) throw new Error(error.message); done(`/receipts/${p.id}`, "Receipt emailed");
-  } catch (e) { fail(`/receipts/${paymentId}`, e); }
+    const { supabase, gym, user } = await requirePermission("payments.manage");
+    const { sendReceiptEmail } = await import("@/lib/member-email");
+    await sendReceiptEmail(supabase, gym, paymentId, { createdBy: user.id });
+    done(returnPath, "Receipt emailed to the member");
+  } catch (e) { fail(returnPath, e); }
 }
 
-function escapeHtml(value: string) { return value.replace(/[&<>'"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[c]!); }
+export async function emailQrPass(formData: FormData) {
+  const memberId = String(formData.get("member_id"));
+  const paymentId = String(formData.get("payment_id") ?? "") || null;
+  try {
+    const { supabase, gym, user } = await requirePermission("members.manage");
+    const { sendQrPassEmail } = await import("@/lib/member-email");
+    await sendQrPassEmail(supabase, gym, memberId, { createdBy: user.id, paymentId });
+    done(`/members/${memberId}/qr`, paymentId ? "QR pass and latest receipt emailed to the member" : "QR pass emailed to the member");
+  } catch (error) {
+    fail(`/members/${memberId}/qr`, error);
+  }
+}

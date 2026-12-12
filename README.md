@@ -51,6 +51,7 @@ The import command is a dry run unless `--apply` is explicitly supplied. See [co
 - [Gym onboarding runbook](docs/GYM_ONBOARDING_RUNBOOK.md)
 - [QR attendance architecture](docs/qr-attendance-architecture.md)
 - [Development workflow](docs/DEVELOPMENT.md)
+- [Product analytics](docs/ANALYTICS.md)
 - [Production runbook](docs/PRODUCTION_RUNBOOK.md)
 - [V1 rollout checklist](docs/V1_ROLLOUT_CHECKLIST.md)
 

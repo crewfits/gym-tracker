@@ -1,0 +1,9 @@
+# Product analytics
+
+FitKiro uses the PostHog browser SDK for a minimal set of product analytics. Set `NEXT_PUBLIC_POSTHOG_KEY` to the PostHog project key and `NEXT_PUBLIC_POSTHOG_HOST` to the ingest host shown in that project. The host defaults to PostHog US. Leave the key unset to disable analytics; the app continues to work normally.
+
+The current implementation captures page views for the login and owner dashboard routes, including member, plan, reminder, scanner, attendance, transaction, receipt, payment, and settings screens. It also captures successful renewal and balance-collection operations, outcomes for activation/renewal email attempts, and submit requests for manual reminder, batch reminder, receipt, and QR-pass emails. Dynamic path segments are replaced with route templates. Query strings and fragments are omitted.
+
+Autocapture, session replay, page-leave capture, web-vitals capture, and persistent browser storage are disabled. A final outbound event filter allows only page views and the named workflow events, strips URL/path/referrer properties from action events, and normalizes page-view URLs again before sending. No user identity is sent. Action events contain only fixed event names and allowlisted workflow/status values. Email submit events represent a request from the UI, not confirmed delivery. Public QR pass and signed public receipt routes, API routes, and auth/error states are excluded. Do not add names, contact details, gym/member/payment identifiers, QR codes or tokens, form values, or search text to analytics events.
+
+Before enabling analytics for a production gym, choose the PostHog project and region and confirm the applicable privacy/consent requirements. Only the project key is browser-visible; never put a PostHog personal API key or other secret in a `NEXT_PUBLIC_` variable.

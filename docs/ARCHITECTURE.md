@@ -1,6 +1,6 @@
 # FitKiro V1 architecture
 
-> Current operating mode (2026-09-13): WhatsApp reminders are owner-triggered only. Automated WhatsApp reminder code, scheduler routes, delivery tables, and Meta Cloud API settings have been removed from V1.
+> Current operating mode (2026-09-22): WhatsApp reminders are owner-triggered only. Transactional email uses Cloudflare Email Sending for QR/receipt delivery and membership-expiry email reminders.
 
 Last reviewed: 2026-08-23
 
@@ -27,7 +27,7 @@ Server Components Server Actions
       |           |
       +----- Supabase Auth
       +----- PostgreSQL + RLS
-      +----- Resend (optional receipts and payment follow-up email)
+      +----- Cloudflare Email Sending (receipts, QR pass email, expiry reminders)
 ```
 
 The system remains a modular monolith. There is one Next.js deployment and one Supabase project. No microservices, job queue, analytics warehouse, or separate mobile backend is required.
@@ -67,6 +67,14 @@ Important modules:
 - `supabase/migrations/20260902103000_attendance_event_corrections.sql` adds audited latest-event undo and sequence-safe manual replacement.
 - `supabase/migrations/20260829120000_dashboard_monthly_trends.sql` adds month-level dashboard aggregates.
 - `supabase/migrations/20260913150000_remove_automated_whatsapp_reminders.sql` removes the automated WhatsApp scheduler, delivery ledger, and Meta Cloud API settings while keeping manual reminder handoffs.
+- `supabase/migrations/20260922120000_email_delivery_events.sql` adds an email delivery audit/idempotency ledger for Cloudflare Email sends.
+- `supabase/migrations/20261010130733_owner_membership_financial_corrections.sql` introduced the owner-only membership/charge correction and audited excess-payment reversal primitive.
+- `supabase/migrations/20261010170953_owner_membership_correction_payments.sql` adds idempotent correction-plus-payment operations. An increase must collect the exact corrected balance in the same transaction; its payment operation is tagged so owner, public, and emailed receipts render a consolidated final view of every net payment on that membership without reassigning historical payment rows.
+- `supabase/migrations/20261112090000_payment_followup_qr_access.sql` applies payment follow-up dates to QR access, logs overdue-payment scan denials separately from attendance, and audits follow-up date changes. `20261116090000_selectable_payment_followup_dates.sql` allows activation, enrollment, and renewal to save an owner-selected date while retaining the seven-day default for older callers.
+
+## Member directory search
+
+`search_members` is a security-invoker, gym-scoped RPC shared by the member directory and CSV export. It validates allowlisted fields and filter values, applies combined criteria, attendance predicates, sorting and pagination in PostgreSQL, and returns a count even for an empty page. Attendance uses gym-local week boundaries and excludes voided events. Membership and plan selection preserve the renewal-aware displayed period; balances include all non-reverted periods. `list_member_filter_plans` supplies current and historical plan names. The URL contract translates legacy dashboard status links and keeps the former active-roster restriction for attendance shortcuts. Apply migration `20261121143133_member_directory_filters.sql` before deploying the application.
 
 ## Authentication and data isolation
 
@@ -91,8 +99,6 @@ auth.users
 ```
 
 Roles are `owner`, `receptionist`, `trainer`, and internal `admin`. `gym_feature_flags` stores per-gym feature availability plus `admin_enabled` preview access. Application UI visibility is derived from the viewer role and feature flags; protected server routes still enforce permissions directly. CSV exports are owner/admin-only even if a receptionist or trainer reaches the URL manually.
-
-Trainer assignment is stored on `members.assigned_trainer_user_id`, pointing to an active trainer row in `gym_users`. This represents the member's current trainer for V1. Historical trainer assignment can be added later if the client needs per-membership assignment history.
 
 Required authentication states:
 
@@ -127,7 +133,8 @@ gyms
 
 - Plans are reusable templates.
 - Membership rows snapshot the applied plan name, duration, start date, and expiry date.
-- Renewals create new membership history rather than overwriting previous memberships.
+- Renewals create a new membership period and preserve earlier history. Apply `20261205164000_require_settled_balance_before_renewal.sql` before deploying the renewal UI. The shared `create_membership_charge` function locks the member and checks for positive charge balances on non-reverted periods before inserting a new membership. This covers transactional renewals and existing-member enrollment callers. Completed payment operation retries return the original result before attempting creation. Existing unpaid charges remain individually collectible.
+- Saved membership corrections are owner-only and require a reason. The browser uses the selected plan template to update its fee and calculate the inclusive expiry date, while the database function remains the authorization, tenant-isolation, charge-validation, payment, reversal, and idempotency boundary. The owner enters one final amount paid for the corrected membership; the database records only a positive difference, reverses any excess internally, and leaves any shortfall as the ordinary outstanding balance. `payment_operations.payload.reason` retains the correction reason; `list_transactions` exposes it internally from either that operation or the associated reversal audit so it remains searchable. Customer-facing and emailed receipts use ordinary payment language and omit correction and reversal audit details.
 - Active access is determined from membership dates in the gym timezone. 12
 
 ### Charges and payments
@@ -137,7 +144,7 @@ gyms
 - Each membership has a charge with subtotal, discount, tax, total, paid, and outstanding values.
 - Payments are manual records tied to a charge.
 - Incorrect payments are voided with a reason instead of deleted.
-- Each charge keeps an internal follow-up date for reminder queries. The owner is not asked to choose this during normal enrollment; new memberships and renewals default it to seven days after the membership start.
+- Each charge keeps a follow-up date for reminder queries and QR access. Activation, enrollment, and renewal default it to seven days after the effective membership start; when a balance remains, the owner can set the agreed date during the operation or update it later.
 
 - `20260911100000_atomic_split_payments.sql` adds `submit_payment_operation` and owner-readable `payment_operations`. The RPC derives the active gym from authentication, locks its counter row, validates member/charge ownership, and saves zero to ten payments (at least one for collection) with membership creation in one transaction. Each stored payment row keeps its method/date/reference audit detail and uses `record_payment` outstanding-balance checks.
 - The client preserves a request UUID across failures. The database returns the stored result for an identical retry and rejects changed payloads under an already committed UUID. Receipt IDs remain stable; retries do not extend membership or rotate QR again. A fresh page starts a new operation, so owners should review history before manually repeating an uncertain collection after reloading.
@@ -154,10 +161,12 @@ V1 reminders are owner-initiated WhatsApp click-to-chat handoffs.
 - Archived members are excluded.
 - Renewal reminders use membership expiry; partial-payment and overdue reminders use the charge follow-up date.
 - There is no cron route, scheduled job, delivery ledger, Meta Cloud API token, or member opt-in column for automated WhatsApp sending in V1.
+- Email reminders are separate from WhatsApp: Cloudflare cron calls `/api/jobs/email-reminders` when `EMAIL_REMINDER_JOB_SECRET` is configured, sending one automated renewal email for memberships inside the seven-day expiry window and one expired-membership email on the first day after expiry. `email_delivery_events` prevents duplicate automated reminders for the same membership/kind. Manual resends require an owner confirmation and are audited separately. QR handoff emails attach a generated QR pass PDF and, when relevant, a generated receipt PDF instead of putting QR/receipt links in the email body. QR pass PDFs, receipt PDFs, email bodies, and attachments are never stored in Supabase.
 
 ## QR access and attendance
 
 The QR image is generated on demand and is not stored. The database stores the current short public code, enabled state, credential version, and lifecycle metadata.
+Membership renewal does not rotate the QR credential by default; the existing enabled credential becomes valid for the renewed membership and can be re-shared by email with the renewal receipt. Explicit owner regeneration remains the only action that invalidates previously shared QR copies.
 
 ```text
 code = 12-character non-sequential public code
@@ -169,7 +178,7 @@ Current QR links use a first-party short code instead of exposing member IDs or 
 
 Attendance rules:
 
-- Opening a QR URL with GET never records attendance by itself. The authenticated `/scanner` PWA reads the code locally and invokes a server-side POST action that records the suggested movement without opening a new tab.
+- Opening a QR URL with GET never records attendance by itself. The authenticated `/scanner` PWA reads the code locally and invokes a server-side POST action that records the suggested movement without opening a new tab. It prefers the native `BarcodeDetector` API and falls back to the bundled ZXing decoder where that browser API is unavailable, such as Windows Chrome and Edge.
 - The scanner shows the member identity and recorded result after the write. The direct `/s/{code}` route retains explicit movement confirmation as a fallback.
 - The write transaction revalidates the gym, member, QR version, archive state, and active membership.
 - First recorded movement in a business day is Check-in; the next is Check-out (`entry`/`exit` in storage).
@@ -186,7 +195,7 @@ V1 does not automatically delete attendance. The selected three-year client term
 
 ## Public signed receipt links
 
-The owner receipt route stays authenticated. WhatsApp and receipt email use a separate `/r/{token}` bearer link containing only a payment UUID and a domain-separated HMAC. The server validates the signature before a service-role read and returns only receipt-facing fields—never the member phone/email, internal notes, or transaction reference. Public receipts are marked `noindex`.
+The owner receipt route stays authenticated. WhatsApp and Cloudflare receipt email use a separate `/r/{token}` bearer link containing only a payment UUID and a domain-separated HMAC. The server validates the signature before a service-role read and returns only receipt-facing fields—never the member phone/email, internal notes, or transaction reference. Public receipts are marked `noindex`.
 
 ## Initial data import
 

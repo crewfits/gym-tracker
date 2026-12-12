@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth";
-import { attendanceLabel, formatDisplayDateTime } from "@/lib/domain";
+import { attendanceLabel, businessDate, formatDisplayDate, formatDisplayDateTime, formatMembershipDuration, membershipRemainingDays } from "@/lib/domain";
 import { signedMemberPhotoUrl } from "@/lib/member-photo";
 import { safeReturnPath } from "@/lib/return-path";
 import type { AttendanceDirection } from "@/lib/types";
@@ -121,10 +121,12 @@ export async function recordAttendance(formData: FormData) {
     if (error) throw error;
     revalidatePath(scanPath);
     revalidatePath("/attendance");
-    if (result?.status === "denied") go(scanPath, "error", "Membership expired — access denied. Attempt logged.");
+    if (result?.status === "denied") go(scanPath, "error", result.attempt?.reason === "payment_overdue" ? "Entry unavailable — please contact the gym." : "Membership expired — access denied. Attempt logged.");
     if (result?.status === "allowed") go(scanPath, "success", "Membership is now active. Review access before recording attendance.");
     if (result?.status !== "recorded" || !result.event) throw new Error("Unable to confirm attendance. Please retry.");
-    go(scanPath, "success", `${attendanceLabel(input.direction)} recorded`);
+    go(scanPath, "success", result.access_mode === "payment_due_soon"
+      ? `Balance due by ${formatDisplayDate(result.due_on)} — entry allowed. ${attendanceLabel(input.direction)} recorded.`
+      : `${attendanceLabel(input.direction)} recorded`);
   } catch (error) {
     if (isRedirect(error)) throw error;
     go(scanPath, "error", messageFrom(error));
@@ -132,14 +134,18 @@ export async function recordAttendance(formData: FormData) {
 }
 
 export type ScannerAttendanceResult = {
-  status: "recorded" | "denied";
+  status: "recorded" | "warning" | "denied";
   message: string;
+  deniedAttemptLogged?: boolean;
   token?: string;
   direction?: AttendanceDirection;
   memberName?: string;
   memberCode?: string;
   photoUrl?: string | null;
   occurredAt?: string;
+  membershipExpiresOn?: string;
+  membershipDaysRemaining?: number;
+  membershipDurationLabel?: string;
 };
 
 async function recordScannerMovement(rawValue: string, requestId: string, forcedDirection?: AttendanceDirection): Promise<ScannerAttendanceResult> {
@@ -159,8 +165,12 @@ async function recordScannerMovement(rawValue: string, requestId: string, forced
     } else payload = verifyQrToken(token);
     if (!payload || payload.gymId !== gym.id) return { status: "denied", message: "This QR is invalid or belongs to another gym" };
 
-    const { data: member } = await supabase.from("members").select("name,member_code,profile_photo_path").eq("id", payload.memberId).eq("gym_id", gym.id).maybeSingle();
+    const { data: member } = await supabase.from("members").select("name,member_code,profile_photo_path,memberships(starts_on,expires_on,reverted_at)").eq("id", payload.memberId).eq("gym_id", gym.id).maybeSingle();
     if (!member) return { status: "denied", message: "Member not found" };
+    const today = businessDate(gym.timezone);
+    const memberships = Array.isArray((member as { memberships?: unknown }).memberships) ? (member as { memberships: { starts_on: string; expires_on: string; reverted_at: string | null }[] }).memberships : [];
+    const membership = memberships.filter(item => !item.reverted_at && item.starts_on <= today).sort((left, right) => right.expires_on.localeCompare(left.expires_on))[0];
+    const membershipDetails = membership ? { membershipExpiresOn: membership.expires_on, membershipDaysRemaining: membershipRemainingDays(membership.expires_on, today), membershipDurationLabel: formatMembershipDuration(membership.expires_on, today) } : {};
 
     const { data: result, error } = await supabase.rpc("process_qr_access", {
       p_member_id: payload.memberId, p_qr_version: payload.version, p_request_id: parsedRequestId,
@@ -172,14 +182,17 @@ async function recordScannerMovement(rawValue: string, requestId: string, forced
       memberName: member.name,
       memberCode: member.member_code,
       photoUrl: await signedMemberPhotoUrl(supabase, member.profile_photo_path),
+      ...membershipDetails,
     };
     if (result?.status === "denied" && result.attempt) {
       revalidatePath("/attendance");
+      const paymentHold = result.attempt.reason === "payment_overdue";
       return {
-        status: "denied", message: `Membership expired — access denied. Attempt ${result.duplicate ? "already logged" : "logged"}.`,
+        status: "denied", deniedAttemptLogged: true, message: paymentHold ? "Entry unavailable — please contact the gym." : `Membership expired — access denied. Attempt ${result.duplicate ? "already logged" : "logged"}.`,
         memberName: member.name, memberCode: member.member_code,
         photoUrl: await signedMemberPhotoUrl(supabase, member.profile_photo_path),
         occurredAt: formatDisplayDateTime(result.attempt.occurred_at, gym.timezone),
+        ...membershipDetails,
       };
     }
     if (result?.status !== "recorded" || !result.event) return { status: "denied", message: "Unable to confirm attendance. Please retry." };
@@ -187,10 +200,13 @@ async function recordScannerMovement(rawValue: string, requestId: string, forced
     const direction = event?.direction ?? forcedDirection ?? "entry";
     const occurredAt = event?.occurred_at ?? new Date().toISOString();
     const duplicateSuppressed = event?.request_id !== parsedRequestId;
+    const paymentDueSoon = result.access_mode === "payment_due_soon";
     revalidatePath("/attendance");
     return {
-      status: "recorded",
-      message: duplicateSuppressed
+      status: paymentDueSoon ? "warning" : "recorded",
+      message: paymentDueSoon
+        ? `Balance due by ${formatDisplayDate(result.due_on)} — entry allowed. ${attendanceLabel(direction)} recorded.`
+        : duplicateSuppressed
         ? `Scanned again within 30 seconds. ${attendanceLabel(direction)} remains recorded; no additional attendance was created.`
         : `${attendanceLabel(direction)} recorded`,
       token,
@@ -199,6 +215,7 @@ async function recordScannerMovement(rawValue: string, requestId: string, forced
       memberCode: member.member_code,
       photoUrl: await signedMemberPhotoUrl(supabase, member.profile_photo_path),
       occurredAt: formatDisplayDateTime(occurredAt, gym.timezone),
+      ...membershipDetails,
     };
   } catch (error) {
     return { status: "denied", message: scannerDenialMessage(error) };

@@ -1,3 +1,4 @@
+import { TopbarActions, TopbarInfo } from "@/components/topbar-actions";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import Image from "next/image";
@@ -5,7 +6,7 @@ import { notFound } from "next/navigation";
 import { recordAttendance } from "@/app/actions/attendance";
 import { Feedback } from "@/components/feedback";
 import { requireGym } from "@/lib/auth";
-import { attendanceLabel, businessDate, formatDisplayDate, formatDisplayDateTime, nextAttendanceDirection } from "@/lib/domain";
+import { attendanceLabel, businessDate, calculatePaymentFollowUpDate, formatDisplayDate, formatDisplayDateLong, formatDisplayDateTime, formatMembershipDuration, membershipRemainingDays, nextAttendanceDirection } from "@/lib/domain";
 import { signedMemberPhotoUrl } from "@/lib/member-photo";
 import { SubmitButton } from "@/components/submit-button";
 import { isShortQrCode, verifyQrToken, type QrTokenPayload } from "@/lib/qr-token";
@@ -44,38 +45,53 @@ export default async function ScanPage({ params, searchParams }: { params: Promi
     supabase.from("memberships").select("id,expires_on").eq("member_id", payload.memberId).eq("gym_id", gym.id).is("reverted_at", null).lt("expires_on", today).order("expires_on", { ascending: false }).limit(1).maybeSingle(),
   ]);
   if (!member) notFound();
+  let activeCharge: { balance_paise: number; due_on: string } | null = null;
+  if (membership) {
+    const { data, error } = await supabase.from("charge_balances").select("balance_paise,due_on").eq("membership_id", membership.id).eq("gym_id", gym.id).maybeSingle();
+    if (error) throw error;
+    activeCharge = data;
+  }
   const photoUrl = await signedMemberPhotoUrl(supabase, member.profile_photo_path);
 
   const qrValid = credential?.enabled && credential.version === payload.version && !member.is_archived;
-  const allowed = qrValid && Boolean(membership);
+  const paymentDue = Number(activeCharge?.balance_paise ?? 0) > 0;
+  const followUpDate = activeCharge?.due_on ?? null;
+  const paymentOverdue = paymentDue && followUpDate !== null && followUpDate < today;
+  const paymentDueSoon = paymentDue && !paymentOverdue && followUpDate !== null && followUpDate <= calculatePaymentFollowUpDate(today);
+  const allowed = qrValid && Boolean(membership) && !paymentOverdue;
   const lastEventDate = lastEvent ? businessDate(gym.timezone, new Date(lastEvent.occurred_at)) : null;
   const suggestedDirection = nextAttendanceDirection(lastEvent?.direction ?? null, lastEventDate, today);
   const directions = ["entry", "exit"] as const;
+  const membershipDaysRemaining = membership ? membershipRemainingDays(membership.expires_on, today) : expiredMembership ? membershipRemainingDays(expiredMembership.expires_on, today) : null;
+  const remainingLabel = membershipDaysRemaining === null ? null : membershipDaysRemaining < 0 ? `Expired ${formatMembershipDuration(expiredMembership!.expires_on, today)} ago` : membershipDaysRemaining === 0 ? "Expires today" : `${formatMembershipDuration(membership!.expires_on, today)} remaining`;
   const accessMessage = !qrValid
     ? "QR disabled or replaced"
-    : membership
-      ? `${membership.plan_name} · valid through ${formatDisplayDate(membership.expires_on)}`
+    : membership && paymentOverdue
+      ? "Entry unavailable — please contact the gym."
+      : membership
+      ? `${paymentDueSoon && followUpDate ? "Balance due by " + formatDisplayDate(followUpDate) + " · entry allowed · " : ""}${membership.plan_name} · ${remainingLabel} · valid through ${formatDisplayDateLong(membership.expires_on)}`
+      : expiredMembership
+        ? `${remainingLabel ?? "Membership expired"} · ended ${formatDisplayDateLong(expiredMembership.expires_on)}`
       : `No active membership for ${formatDisplayDate(today)}`;
   const lastMovement = lastEvent
     ? `${attendanceLabel(lastEvent.direction)} · ${formatDisplayDateTime(lastEvent.occurred_at, gym.timezone)}${lastEventDate !== today ? " · today starts with Check-in" : ""}`
     : "No attendance recorded yet";
 
   return <>
-    <div className="page-head">
-      <div><p className="eyebrow">QR attendance</p><h1>Scan result</h1><p className="muted">Review access and record the movement when allowed.</p></div>
-      <Link className="button secondary" href={`/members/${member.id}`}>Open member</Link>
-    </div>
+    <h1 className="sr-only">Scan result</h1>
+    <TopbarInfo><span className="topbar-context">Review access and record attendance</span></TopbarInfo>
+    <TopbarActions><Link className="button secondary small" href={`/members/${member.id}`}>Open member</Link></TopbarActions>
     <Feedback success={query.success} error={query.error}/>
     <div className="scan-layout">
-      <section className={`card scan-card ${allowed ? "allowed" : "denied"}`}>
+      <section className={`card scan-card ${paymentDueSoon && qrValid ? "warning" : allowed ? "allowed" : "denied"}`}>
         <div className="scan-status">
           <span className="member-avatar scan">{photoUrl ? <Image src={photoUrl} alt="" width={96} height={96} unoptimized/> : member.name.slice(0, 1).toUpperCase()}</span>
-          <span className={`scan-pill ${allowed ? "allowed" : "denied"}`}>{allowed ? "Access allowed" : "Access denied"}</span>
+          <span className={`scan-pill ${paymentDueSoon && qrValid ? "warning" : allowed ? "allowed" : "denied"}`}>{paymentDueSoon && qrValid ? "Balance due soon · entry allowed" : allowed ? "Access allowed" : "Access denied"}</span>
           <h2>{member.name}</h2>
           <p>{member.member_code} · {member.phone}</p>
         </div>
-        <div className={`scan-access-note ${allowed ? "allowed" : "denied"}`}>
-          <strong>{allowed ? "Membership active" : "Do not admit with this QR"}</strong>
+        <div className={`scan-access-note ${paymentDueSoon && qrValid ? "warning" : allowed ? "allowed" : "denied"}`}>
+          <strong>{paymentOverdue && qrValid ? "Entry unavailable" : paymentDueSoon && qrValid ? "Balance due soon — entry allowed" : allowed ? "Membership active" : "Do not admit with this QR"}</strong>
           <span>{accessMessage}</span>
         </div>
         {allowed && <div className="scan-actions">
@@ -84,7 +100,7 @@ export default async function ScanPage({ params, searchParams }: { params: Promi
             <SubmitButton className={`button scan-action ${direction} ${direction === suggestedDirection ? "suggested" : "secondary"}`} pendingLabel={`Recording ${attendanceLabel(direction)}…`}>{attendanceLabel(direction)}</SubmitButton>
           </form>)}
         </div>}
-        {qrValid && !membership && expiredMembership && <form action={recordAttendance} className="scan-actions">
+        {qrValid && ((paymentOverdue && membership) || (!membership && expiredMembership)) && <form action={recordAttendance} className="scan-actions">
           <input type="hidden" name="token" value={token}/>
           <input type="hidden" name="direction" value="entry"/>
           <input type="hidden" name="denied_only" value="true"/>

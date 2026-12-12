@@ -4,10 +4,9 @@ const required = (label: string) => z.string().trim().min(1, `${label} is requir
 const amount = (label: string) => required(label).refine(v => /^\d+(\.\d{1,2})?$/.test(v), `${label} must be a positive amount or zero, with at most 2 decimal places.`).transform(v => Math.round(Number(v) * 100));
 export const newMemberSchema = z.object({
   name: required("Full name"),
-  phone: required("Phone number").refine(v => /^\+?[\d\s()-]+$/.test(v) && (v.startsWith("+") ? v.replace(/\D/g, "").length >= 10 && v.replace(/\D/g, "").length <= 15 : /^\d{10}$/.test(v.replace(/\D/g, ""))), "Enter a 10-digit phone number, or include + and the country code for an international number."),
-  email: z.email("Enter a valid email address.").or(z.literal("")), notes: z.string(),
+  phone: required("Phone number").refine(v => /^\+?[\d\s()-]+$/.test(v) && (v.startsWith("+") ? v.replace(/\D/g, "").length >= 10 && v.replace(/\D/g, "").length <= 15 : /^\d{10}$/.test(v.replace(/\D/g, ""))), "Use 10 digits or include + and the country code."),
+  email: z.email("Enter a valid email address.").or(z.literal("")), old_member_id: z.string().trim().max(100, "Old member ID must be 100 characters or fewer.").optional().default(""), notes: z.string(),
   generate_qr: z.string().optional(), shared_phone: z.string().optional(),
-  assigned_trainer_user_id: z.uuid("Select an active trainer.").or(z.literal("")).optional(),
   plan_id: z.uuid("Select a membership plan."),
   starts_on: z.iso.date("Enter a valid start date."), expires_on: z.iso.date("Enter a valid end date."),
   due_on: z.iso.date().optional(),
@@ -17,6 +16,7 @@ export const newMemberSchema = z.object({
   reference: z.string(), paid_on: z.iso.date("Enter a valid payment date."),
 }).superRefine((value, ctx) => {
   if (value.expires_on < value.starts_on) ctx.addIssue({ code: "custom", path: ["expires_on"], message: "End date must be on or after the start date." });
+  if (value.due_on && value.due_on < value.starts_on) ctx.addIssue({ code: "custom", path: ["due_on"], message: "Payment follow-up date cannot be before the membership start date." });
   if (typeof value.subtotal !== "number" || typeof value.discount !== "number" || typeof value.amount_paid !== "number" || typeof value.gst_rate !== "number") return;
   if (value.discount > value.subtotal) ctx.addIssue({ code: "custom", path: ["discount"], message: "Discount cannot exceed the base plan price." });
   const taxable = value.subtotal - value.discount;

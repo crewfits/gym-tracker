@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { CheckCircle2, UserRound } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requirePermission } from "@/lib/auth";
-import { businessDate, formatDisplayDate, formatInr, normalizeCurrencyCode } from "@/lib/domain";
+import { businessDate, formatDisplayDate, normalizeCurrencyCode } from "@/lib/domain";
 import { collectPayments } from "@/app/actions/split-payments";
 import { CollectPaymentForm } from "@/components/collect-payment-form";
 import { Feedback } from "@/components/feedback";
@@ -38,20 +39,31 @@ export default async function Pay({ params, searchParams }: PageProps<"/members/
   const today = businessDate(gym.timezone);
 
   return <div className="member-collection-page">
-    <header className="member-manage-head">
-      <div><h1>Collect outstanding payment</h1><span className="muted">{member.name} · {member.member_code}</span></div>
-      <Link className="button secondary small" href={`/members/${id}?view=membership`}>Back to membership</Link>
+    <header className="collection-page-header form-section-head">
+      <span className="form-step"><UserRound size={17} aria-hidden="true"/></span>
+      <div>
+        <h1>{member.name}</h1>
+        <span className="member-overview-code">{member.member_code}</span>
+      </div>
     </header>
     <Feedback error={error}/>
-    <section className="collection-plan-summary" aria-label="Membership payment summary">
-      <h2>{charge.memberships.plan_name}</h2>
-      <p className="muted">{formatDisplayDate(charge.memberships.starts_on)} - {formatDisplayDate(charge.memberships.expires_on)}</p>
-      <dl className="member-summary-strip">
-        <div><dt>Plan total</dt><dd>{formatInr(Number(charge.total_paise), currencyCode)}</dd></div>
-        <div><dt>Already paid</dt><dd>{formatInr(paid, currencyCode)}</dd></div>
-        <div><dt>Outstanding</dt><dd className={balance > 0 ? "member-balance-due" : "member-balance-settled"}>{formatInr(balance, currencyCode)}</dd></div>
-      </dl>
-    </section>
-    {balance > 0 ? <CollectPaymentForm memberId={id} chargeId={charge.id} balancePaise={balance} today={today} currencyCode={currencyCode} handlers={handlerData.handlers} defaultHandlerId={handlerData.defaultHandlerId} action={collectPayments}/> : <div className="collection-settled"><strong>This membership is fully paid.</strong><Link className="button secondary small" href={`/members/${id}/qr`}>View receipts</Link></div>}
+    {balance > 0 ? <CollectPaymentForm
+      memberId={id}
+      chargeId={charge.id}
+      balancePaise={balance}
+      planTotalPaise={Number(charge.total_paise)}
+      paidPaise={paid}
+      planName={charge.memberships.plan_name}
+      planPeriod={`${formatDisplayDate(charge.memberships.starts_on)} – ${formatDisplayDate(charge.memberships.expires_on)}`}
+      today={today}
+      currencyCode={currencyCode}
+      handlers={handlerData.handlers}
+      defaultHandlerId={handlerData.defaultHandlerId}
+      action={collectPayments}
+    /> : <section className="card collection-settled">
+      <CheckCircle2 size={20} aria-hidden="true"/>
+      <div><strong>This membership is fully paid.</strong><p className="muted">{charge.memberships.plan_name} · {formatDisplayDate(charge.memberships.starts_on)} – {formatDisplayDate(charge.memberships.expires_on)}</p></div>
+      <Link className="button secondary small" href={`/members/${id}/qr`}>View receipts</Link>
+    </section>}
   </div>;
 }

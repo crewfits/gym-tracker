@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/app-origin", () => ({ requestAppOrigin: vi.fn() }));
 vi.mock("@/lib/receipt-token", () => ({ createReceiptToken: vi.fn() }));
-import { updateChargeDueDate } from "./core";
+import { updateChargeDueDate, updateChargeDueDateInline } from "./core";
 
 const chargeId = "cfc70c70-d76e-4788-af97-6a2d97479436";
 function form(returnPath = "/reminders?filter=payments") {
@@ -27,6 +27,17 @@ beforeEach(() => {
 });
 
 describe("rescheduling a payment follow-up", () => {
+  it("returns the saved date to the popover without redirecting", async () => {
+    await expect(updateChargeDueDateInline(form())).resolves.toEqual({ ok: true, dueOn: "2026-09-12" });
+    expect(mutation.update).toHaveBeenCalledWith({ due_on: "2026-09-12" });
+    expect(redirect).not.toHaveBeenCalled();
+  });
+  it("returns an inline error when the charge is unavailable", async () => {
+    lookup.maybeSingle.mockResolvedValue({ data: null, error: null });
+    await expect(updateChargeDueDateInline(form())).resolves.toEqual({ ok: false, error: "Membership charge not found" });
+    expect(mutation.update).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
   it("checks gym, member and active period before updating and returns to the payment queue", async () => {
     await expect(updateChargeDueDate(form())).rejects.toThrow();
     expect(lookup.eq).toHaveBeenCalledWith("gym_id", "gym-one");
