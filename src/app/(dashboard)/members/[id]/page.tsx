@@ -2,7 +2,7 @@ import { TopbarActions } from "@/components/topbar-actions";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, CalendarDays, Check, ChevronDown, CircleAlert, Clock, CreditCard, History, Plus, ReceiptText, RefreshCw, Share2, UserRound } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, CircleAlert, Clock, CreditCard, History, Plus, ReceiptText, Share2, UserRound } from "lucide-react";
 import { correctMembershipHistory, reactivateMember, removeMistakenRenewal, updateChargeDueDate, updateMember } from "@/app/actions/core";
 import { renewWithPayments } from "@/app/actions/split-payments";
 import { FollowUpDatePopover } from "@/components/follow-up-date-popover";
@@ -158,15 +158,10 @@ export default async function MemberDetail({ params, searchParams }: PageProps<"
                   <span>{isPlanExpired ? (daysSinceExpiry === 1 ? "Day ago" : "Days ago") : (planDays === 1 ? "Day left" : "Days left")}</span>
                 </div>}
               </div>
-              {!member.is_archived && <Link className="button secondary small member-overview-renew" href={latest ? `/members/${id}/renew` : `/members/${id}/enroll`}>
-                {latest ? <RefreshCw size={14}/> : <Plus size={14}/>}
-                {latest ? hasUnpaidMemberships ? "Review renewal" : "Renew membership" : "Start membership"}
-                {latest && hasUnpaidMemberships && <ArrowRight className="member-renew-arrow" size={14} aria-hidden="true"/>}
-              </Link>}
             </div>
             <div className={`member-summary-group${hasUnpaidMemberships ? " member-summary-balance-due" : hasNoOutstandingBalance ? " member-summary-balances-clear" : ""}`}>
-              <dl>
-                <div className="member-overview-balance-details">
+              <div className="member-overview-balance-layout">
+                <dl className="member-overview-balance-details">
                   <dt>Outstanding balance</dt>
                   <dd className={`member-overview-amount ${totalOutstanding > 0 ? "member-balance-due" : "member-balance-settled"}`}>{formatInr(totalOutstanding, currencyCode)}</dd>
                   {hasNoOutstandingBalance && <dd className="member-summary-detail">
@@ -182,15 +177,17 @@ export default async function MemberDetail({ params, searchParams }: PageProps<"
                     />}
                   </dd>}
                   {hasMultipleUnpaidMemberships && <dd className="member-summary-detail"><span className="member-overview-tag member-overview-follow-up">{unpaidMemberships.length} unpaid periods</span></dd>}
+                </dl>
+                <div className="member-overview-balance-actions">
                   {followUpCharge && <dd className="member-summary-detail member-overview-follow-up-detail">
                     {canUpdateFollowUp ? <FollowUpDatePopover key={followUpCharge.id} memberId={id} chargeId={followUpCharge.id} dueOn={followUpCharge.due_on}/> : followUpCharge.due_on && <span className="member-overview-tag member-overview-follow-up">
                       <CalendarDays size={13} aria-hidden="true"/>
-                      <span>Follow-up <time dateTime={followUpCharge.due_on}>{formatDisplayDate(followUpCharge.due_on)}</time></span>
+                      <span>Pay by <time dateTime={followUpCharge.due_on}>{formatDisplayDate(followUpCharge.due_on)}</time></span>
                     </span>}
                   </dd>}
+                  {hasUnpaidMemberships && <Link className="button small" href={settlementHref}><CreditCard size={14}/>{settlementLabel}</Link>}
                 </div>
-              </dl>
-              {hasUnpaidMemberships && <Link className="button small" href={settlementHref}><CreditCard size={14}/>{settlementLabel}</Link>}
+              </div>
             </div>
           </div>
         </div>

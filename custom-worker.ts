@@ -8,7 +8,7 @@ type FitKiroEnv = CloudflareEnv & {
   EMAIL_REMINDER_JOB_SECRET?: string;
 };
 
-export default {
+const worker = {
   fetch: openNextWorker.fetch,
   async scheduled(_controller: unknown, env: FitKiroEnv, ctx: { waitUntil(promise: Promise<unknown>): void }) {
     const origin = env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
@@ -20,3 +20,5 @@ export default {
     }));
   },
 };
+
+export default worker;

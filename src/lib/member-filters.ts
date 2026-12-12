@@ -61,10 +61,6 @@ export function parseMemberFilters(params: Params): MemberFilters {
     if (!values("attendance").length) result.attendance = legacy === "slipping" ? "no_this_week" : legacy === "visited_this_week" ? "this_week" : "last_week";
     if (!values("membership").length) result.membership = ["active", "expiring"];
   }
-  if (result.sort === "follow_up_on" && result.payment !== "due") {
-    result.sort = "created_at";
-    result.order = "desc";
-  }
   return result;
 }
 export function serializeMemberFilters(filters: MemberFilters): URLSearchParams {

@@ -1,13 +1,33 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Info, Search } from "lucide-react";
+import { Columns3, Info, Search } from "lucide-react";
 import { FilterCategories, type FilterCategory, type FilterSelection } from "@/components/filter-categories";
 import { DropdownSelect } from "@/components/dropdown-select";
 import { parseMemberFilters, serializeMemberFilters, type MemberFilters } from "@/lib/member-filters";
 
 const fields: { value: MemberFilters["field"]; label: string }[] = [{ value: "all", label: "All fields" }, { value: "name", label: "Name" }, { value: "phone", label: "Phone" }, { value: "member_code", label: "FitKiro ID" }, { value: "old_member_id", label: "Member ID" }];
+const memberColumnsStorageKey = "fitkiro-member-columns";
+const defaultMemberColumns = JSON.stringify({ dueAmount: false, followUpDate: false });
+function subscribeMemberColumns(callback: () => void) {
+  window.addEventListener("fitkiro-member-columns-change", callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    window.removeEventListener("fitkiro-member-columns-change", callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+function getMemberColumnsSnapshot() {
+  try { return window.localStorage.getItem(memberColumnsStorageKey) ?? defaultMemberColumns; }
+  catch { return defaultMemberColumns; }
+}
+function getMemberColumnsServerSnapshot() { return defaultMemberColumns; }
+function saveMemberColumns(value: { dueAmount: boolean; followUpDate: boolean }) {
+  try { window.localStorage.setItem(memberColumnsStorageKey, JSON.stringify(value)); }
+  catch { /* The selector still updates for the current page view. */ }
+  window.dispatchEvent(new Event("fitkiro-member-columns-change"));
+}
 export function MemberSearchFilters({ filters, plans, total }: { filters: MemberFilters; plans: string[]; total: number }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -16,10 +36,30 @@ export function MemberSearchFilters({ filters, plans, total }: { filters: Member
   const [error, setError] = useState("");
   const [draft, setDraft] = useState(filters);
   const [scheduled, setScheduled] = useState(false);
+  const memberColumnsSnapshot = useSyncExternalStore(subscribeMemberColumns, getMemberColumnsSnapshot, getMemberColumnsServerSnapshot);
+  let memberColumns = { dueAmount: false, followUpDate: false };
+  try { memberColumns = { ...memberColumns, ...(JSON.parse(memberColumnsSnapshot) as Partial<typeof memberColumns>) }; }
+  catch { /* Use the default hidden optional columns for invalid stored preferences. */ }
+  const showDueAmount = memberColumns.dueAmount === true;
+  const showFollowUpDate = memberColumns.followUpDate === true;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const columnSelectorRef = useRef<HTMLDetailsElement>(null);
   const latest = useRef(filters);
   const target = useRef<string | null>(null);
   const appliedKey = serializeMemberFilters(filters).toString();
+  useEffect(() => {
+    const table = document.getElementById("member-directory-table");
+    table?.classList.toggle("show-due-amount", showDueAmount);
+    table?.classList.toggle("show-follow-up-date", showFollowUpDate);
+  }, [appliedKey, showDueAmount, showFollowUpDate]);
+  useEffect(() => {
+    function closeColumnMenu(event: PointerEvent) {
+      const target = event.target;
+      if (target instanceof Node && !columnSelectorRef.current?.contains(target) && columnSelectorRef.current?.open) columnSelectorRef.current.open = false;
+    }
+    document.addEventListener("pointerdown", closeColumnMenu, true);
+    return () => document.removeEventListener("pointerdown", closeColumnMenu, true);
+  }, []);
   // A later selection must not be overwritten by an earlier server response.
   useEffect(() => {
     if (target.current && target.current !== appliedKey) return;
@@ -87,7 +127,8 @@ export function MemberSearchFilters({ filters, plans, total }: { filters: Member
     if (key === "expiry") { next.expiry = (selection.values[0] ?? "") as MemberFilters["expiry"]; next.from = selection.from ?? ""; next.to = selection.to ?? ""; }
     update(next);
   }
-  return <section className="member-search-filters" aria-label="Search and filter members" aria-busy={pending || scheduled}>
+  return <>
+  <section className="member-search-filters member-search-card" aria-label="Search members" aria-busy={pending || scheduled}>
     <div className="member-search-heading">
       <div className="member-search-heading-label">
         <strong>Member directory</strong>
@@ -101,8 +142,22 @@ export function MemberSearchFilters({ filters, plans, total }: { filters: Member
       <button className="button" disabled={pending}>Search</button>
       <div className="record-scope"><span>Records</span><DropdownSelect label="Record scope" value={draft.records} options={[{ value: "current", label: "Current records" }, { value: "archived", label: "Archived" }, { value: "all", label: "All records" }]} onChange={(value) => update({ ...latest.current, records: value }, true)}/></div>
     </form>
-    <div className="member-filter-row"><FilterCategories categories={categories} onChange={apply} onClear={() => update({ ...parseMemberFilters({}), q: latest.current.q, field: latest.current.field, records: latest.current.records, sort: latest.current.sort, order: latest.current.order })}/></div>
-    {error && <p role="alert" className="error-text">{error}</p>}
     {filters.q && <div className="filter-result-summary member-search-match">Matching {fields.find((item) => item.value === filters.field)?.label.toLowerCase()}: “{filters.q}” <button type="button" className="filter-clear" onClick={() => { setQuery(""); update({ ...latest.current, q: "" }, true); }}>Clear search</button></div>}
-  </section>;
+  </section>
+  <div className="member-filter-options-row">
+    <section className="member-search-filters member-filter-card" aria-label="Filter members" aria-busy={pending || scheduled}>
+      <div className="member-filter-row"><FilterCategories categories={categories} onChange={apply} onClear={() => update({ ...parseMemberFilters({}), q: latest.current.q, field: latest.current.field, records: latest.current.records, sort: latest.current.sort, order: latest.current.order })}/></div>
+      {error && <p role="alert" className="error-text">{error}</p>}
+    </section>
+    <section className="member-search-filters member-columns-card" aria-label="Member table columns">
+      <details ref={columnSelectorRef} className="member-column-selector">
+        <summary><Columns3 size={15} aria-hidden="true"/> Columns</summary>
+        <div className="member-column-selector-panel" role="group" aria-label="Choose visible member columns">
+          <label><input type="checkbox" checked={showDueAmount} onChange={(event) => saveMemberColumns({ ...memberColumns, dueAmount: event.target.checked })}/> Due Amount</label>
+          <label><input type="checkbox" checked={showFollowUpDate} onChange={(event) => saveMemberColumns({ ...memberColumns, followUpDate: event.target.checked })}/> Follow-up date</label>
+        </div>
+      </details>
+    </section>
+  </div>
+  </>;
 }
