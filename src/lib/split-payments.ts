@@ -26,4 +26,6 @@ export function paymentRowsErrors(rows: PaymentRow[], balancePaise: number, requ
   if (paymentRowsTotal(rows) > balancePaise) errors.total = "Total paid cannot exceed the remaining balance.";
   return errors;
 }
-export type SplitPaymentResult = { ok: true; location: string } | { ok: false; error?: string; fieldErrors: Record<string, string>; reactivateUrl?: string };
+export type SplitPaymentResult =
+  | { ok: true; location: string; analytics?: { operation: "activate" | "enroll" | "renew" | "collect"; emailStatus?: "success" | "failure" } }
+  | { ok: false; error?: string; fieldErrors: Record<string, string>; reactivateUrl?: string };

@@ -81,7 +81,7 @@ export default async function MemberQrPage({ params, searchParams }: { params: P
             <p className="muted qr-preview-caption">Scan at gym entry</p>
           </div>
           {qrPng && <QrShareActions
-            emailAction={<form action={emailQrPass} className="qr-email-action">
+            emailAction={<form action={emailQrPass} className="qr-email-action" data-analytics-email-type="qr_pass">
               <input type="hidden" name="member_id" value={id}/>
               <SubmitButton className="button small" pendingLabel="Sending…"><Mail size={15} aria-hidden="true"/> Email QR pass</SubmitButton>
             </form>}
@@ -125,7 +125,7 @@ export default async function MemberQrPage({ params, searchParams }: { params: P
               <div className="qr-receipt-amount">
                 <strong>{amount}</strong>
                 <div className="qr-receipt-actions qr-receipt-quick-actions">
-                  {canAccess(viewer, "payments.manage") && <form action={emailReceipt}>
+                  {canAccess(viewer, "payments.manage") && <form action={emailReceipt} data-analytics-email-type="receipt">
                     <input type="hidden" name="payment_id" value={payment.id}/>
                     <input type="hidden" name="return_member_id" value={id}/>
                     <input type="hidden" name="return_receipt_page" value={receiptPage}/>

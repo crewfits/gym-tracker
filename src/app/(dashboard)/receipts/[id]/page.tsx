@@ -98,7 +98,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
         </section>}
         <TopbarActions>
           <PrintButton/>
-          <form action={emailReceipt}>
+          <form action={emailReceipt} data-analytics-email-type="receipt">
             <input type="hidden" name="payment_id" value={primaryPayment.id}/>
             <SubmitButton className="button secondary small" pendingLabel="Emailing…"><Mail size={16} aria-hidden="true"/> Email receipt</SubmitButton>
           </form>

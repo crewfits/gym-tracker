@@ -21,7 +21,11 @@ beforeEach(() => {
 });
 describe("atomic split-payment actions", () => {
   it.each([["activate", activateWithPayments], ["enroll", enrollWithPayments], ["renew", renewWithPayments], ["collect", collectPayments]] as const)("saves %s through one transactional RPC", async (kind, action) => {
-    expect(await action(form())).toEqual({ ok: true, location: `/payments/${operation}?success=${kind === "activate" ? activationSuccess : kind === "renew" ? renewalSuccess : "Saved%20successfully."}` });
+    expect(await action(form())).toEqual({
+      ok: true,
+      location: `/payments/${operation}?success=${kind === "activate" ? activationSuccess : kind === "renew" ? renewalSuccess : "Saved%20successfully."}`,
+      analytics: { operation: kind, ...(["activate", "renew"].includes(kind) ? { emailStatus: "success" } : {}) },
+    });
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
     expect(mocks.rpc).toHaveBeenCalledWith("submit_payment_operation", expect.objectContaining({ p_request_id: operation, p_kind: kind, p_payments: [
       { amount_paise: 30000, method: "upi", paid_on: "2026-09-10", reference: "UPI-1" },
@@ -36,7 +40,7 @@ describe("atomic split-payment actions", () => {
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
   });
   it("opens the QR handoff after activation when QR generation is selected", async () => {
-    expect(await activateWithPayments(form({ generate_qr: "on" }))).toEqual({ ok: true, location: `/members/${member}/qr?success=${activationSuccess}` });
+    expect(await activateWithPayments(form({ generate_qr: "on" }))).toEqual({ ok: true, location: `/members/${member}/qr?success=${activationSuccess}`, analytics: { operation: "activate", emailStatus: "success" } });
   });
   it("includes the optional old member ID in a new-member operation", async () => {
     await activateWithPayments(form({ old_member_id: "REGISTER-104" }));
@@ -54,8 +58,8 @@ describe("atomic split-payment actions", () => {
   });
   it("keeps receptionist activation away from the restricted payment summary", async () => {
     mocks.requirePermission.mockResolvedValue({ supabase: { rpc: mocks.rpc, from: mocks.from }, gym: { id: member }, viewer: { role: "receptionist", features: {}, adminFeatures: {} } });
-    expect(await activateWithPayments(form())).toEqual({ ok: true, location: `/members/${member}?success=${activationSuccess}` });
-    expect(await activateWithPayments(form({ generate_qr: "on" }))).toEqual({ ok: true, location: `/members/${member}/qr?success=${activationSuccess}` });
+    expect(await activateWithPayments(form())).toEqual({ ok: true, location: `/members/${member}?success=${activationSuccess}`, analytics: { operation: "activate", emailStatus: "success" } });
+    expect(await activateWithPayments(form({ generate_qr: "on" }))).toEqual({ ok: true, location: `/members/${member}/qr?success=${activationSuccess}`, analytics: { operation: "activate", emailStatus: "success" } });
   });
   it("rejects malformed payments before database writes", async () => {
     expect(await activateWithPayments(form({ payments: "not-json" }))).toMatchObject({ ok: false });

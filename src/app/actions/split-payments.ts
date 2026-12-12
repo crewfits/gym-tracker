@@ -19,6 +19,7 @@ const membershipSchema = z.object({
 
 async function submit(kind: "activate" | "enroll" | "renew" | "collect", form: FormData): Promise<SplitPaymentResult> {
   let completedMember: string | undefined;
+  let memberEmailStatus: "success" | "failure" | undefined;
   try {
     const requestId = z.uuid().parse(form.get("request_id"));
     let payments;
@@ -65,12 +66,15 @@ async function submit(kind: "activate" | "enroll" | "renew" | "collect", form: F
         const origin = await requestAppOrigin();
         if (kind === "activate") {
           await memberEmail.sendActivationEmail(supabase, gym, result.member_id, result.payment_ids[0] ?? null, { origin, createdBy: user?.id });
+          memberEmailStatus = "success";
           completionNotices.push("Activation email sent.");
         } else {
           await memberEmail.sendQrPassEmail(supabase, gym, result.member_id, { origin, createdBy: user?.id, paymentId: result.payment_ids[0] ?? null });
+          memberEmailStatus = "success";
           completionNotices.push("Renewal email sent.");
         }
       } catch (emailError) {
+        memberEmailStatus = "failure";
         completionNotices.push(`${kind === "renew" ? "Renewal" : "Activation"} email was not sent: ${emailError instanceof Error ? emailError.message : "try manual resend from QR/receipt page."}`);
       }
     }
@@ -78,7 +82,7 @@ async function submit(kind: "activate" | "enroll" | "renew" | "collect", form: F
     const generatedQr = kind === "activate" && details.generate_qr === true;
     const canReviewPayments = canAccess(viewer, "payments.view");
     const path = generatedQr ? `/members/${result.member_id}/qr` : result.payment_ids.length && canReviewPayments ? `/payments/${result.operation_id}` : `/members/${result.member_id}`;
-    return { ok: true, location: `${path}?success=${encodeURIComponent(completionNotices.join(" "))}` };
+    return { ok: true, location: `${path}?success=${encodeURIComponent(completionNotices.join(" "))}`, analytics: { operation: kind, ...(memberEmailStatus ? { emailStatus: memberEmailStatus } : {}) } };
   } catch (error) {
     if (completedMember) return { ok: true, location: `/members/${completedMember}?error=${encodeURIComponent("Saved successfully. Open membership history to review payments.")}` };
     if (error instanceof z.ZodError) return { ok: false, fieldErrors: Object.fromEntries(error.issues.map(issue => [String(issue.path[0]), issue.message])) };
