@@ -122,10 +122,18 @@ export function MemberSearchFilters({ filters, plans, total }: { filters: Member
     const next = { ...latest.current };
     if (key === "membership" || key === "qr") next[key] = selection.values;
     if (key === "plans") { next.plans = selection.values.filter((value) => value.startsWith("plan:")).map((value) => value.slice(5)); next.noMembership = selection.values.includes("none"); }
-    if (key === "payment") next.payment = (selection.values[0] ?? "") as MemberFilters["payment"];
+    if (key === "payment") {
+      next.payment = (selection.values[0] ?? "") as MemberFilters["payment"];
+      if (next.payment === "due") saveMemberColumns({ dueAmount: true, followUpDate: true });
+      else if (latest.current.payment === "due") saveMemberColumns({ dueAmount: false, followUpDate: false });
+    }
     if (key === "attendance") next.attendance = (selection.values[0] ?? "") as MemberFilters["attendance"];
     if (key === "expiry") { next.expiry = (selection.values[0] ?? "") as MemberFilters["expiry"]; next.from = selection.from ?? ""; next.to = selection.to ?? ""; }
     update(next);
+  }
+  function clearFilters() {
+    if (latest.current.payment === "due") saveMemberColumns({ dueAmount: false, followUpDate: false });
+    update({ ...parseMemberFilters({}), q: latest.current.q, field: latest.current.field, records: latest.current.records, sort: latest.current.sort, order: latest.current.order });
   }
   return <>
   <section className="member-search-filters member-search-card" aria-label="Search members" aria-busy={pending || scheduled}>
@@ -146,7 +154,7 @@ export function MemberSearchFilters({ filters, plans, total }: { filters: Member
   </section>
   <div className="member-filter-options-row">
     <section className="member-search-filters member-filter-card" aria-label="Filter members" aria-busy={pending || scheduled}>
-      <div className="member-filter-row"><FilterCategories categories={categories} onChange={apply} onClear={() => update({ ...parseMemberFilters({}), q: latest.current.q, field: latest.current.field, records: latest.current.records, sort: latest.current.sort, order: latest.current.order })}/></div>
+      <div className="member-filter-row"><FilterCategories categories={categories} onChange={apply} onClear={clearFilters}/></div>
       {error && <p role="alert" className="error-text">{error}</p>}
     </section>
     <section className="member-search-filters member-columns-card" aria-label="Member table columns">
